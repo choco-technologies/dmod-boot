@@ -54,3 +54,8 @@ dmlcdtft driver=board/elecrow-dis08070h/lcd.ini
 dmi2c
 dmpca9557
 dmgt911 driver=board/elecrow-dis08070h/touch.ini
+
+#
+# The virtual keyboard of the screen (board/elecrow-dis08070h/vkbd.ini of dmvinput): a node (/dev/vkbd0) that takes key events by write() and gives
+# them to whatever reads input, in the group of the display - the on-screen keyboard (keyboard) types into it.
+dmvinput driver=board/elecrow-dis08070h/vkbd.ini
