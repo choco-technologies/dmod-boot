@@ -18,3 +18,20 @@ dmview rules=dmview.rules
 inputd
 inputd service=inputd@.ini
 inputd rules=inputd.rules
+
+#
+# The phone: phoneui claims the display for its view (phoneui_view, the bundle of this screen: 480x800, turned onto the landscape panel by
+# dmview) and starts the applications of the launcher in rents of the screen. Its unit starts one for every display dmdevfs reports.
+#
+phoneui
+phoneui service=phoneui@.ini
+phoneui rules=phoneui.rules
+phoneui_view @screen 480x800
+
+#
+# The applications of the launcher (a module with an icon): they live in a rent of the phone's screen. keyboard is the on-screen keyboard:
+# phoneui rents it a strip under the application that asks for text (it types into the node of dmvinput, flash.dmd).
+#
+hello @screen 480x800
+calculator @screen 480x800
+keyboard @screen 480x800

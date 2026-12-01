@@ -44,7 +44,8 @@ automount rules=automount.rules
 #
 # The display: 7.0" 800x480 RGB panel on the LCD_CAM peripheral (RGB565, 12 MHz pixel clock, ~25 Hz) with the frame buffer in the PSRAM, fed by
 # the GDMA (dmdma, above) and restarted at every vertical sync (board/elecrow-dis08070h/lcd.ini of dmlcdtft). The ini also switches the
-# backlight on (IO2, dmgpio). The splash logo (board.cmake, DMBOOT_SPLASH_LOGO) is shown as soon as the driver is up.
+# backlight on (IO2, a dmpwm output: the module has to be in the image, lcd.ini names it as a friend). The splash logo (board.cmake, DMBOOT_SPLASH_LOGO) is shown as soon as the driver is up.
+dmpwm
 dmlcdtft driver=board/elecrow-dis08070h/lcd.ini
 
 #
@@ -54,3 +55,8 @@ dmlcdtft driver=board/elecrow-dis08070h/lcd.ini
 dmi2c
 dmpca9557
 dmgt911 driver=board/elecrow-dis08070h/touch.ini
+
+#
+# The virtual keyboard of the screen (board/elecrow-dis08070h/vkbd.ini of dmvinput): a node (/dev/vkbd0) that takes key events by write() and gives
+# them to whatever reads input, in the group of the display - the on-screen keyboard (keyboard) types into it.
+dmvinput driver=board/elecrow-dis08070h/vkbd.ini
