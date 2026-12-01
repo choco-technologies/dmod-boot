@@ -10,9 +10,17 @@
  * It is the chip's (the functions are the ESP32-S3's ROM), so it is here and not in dmod, which knows the Xtensa only. It replaces
  * the weak Dmod_SyncCode() of dmod, as the Cortex-M7 caches do. Only the ROM functions are used: it runs while the module is
  * loaded, with the caches working.
+ *
+ * The cache controller is one for the whole chip and the ROM functions that drive it are not reentrant: two tasks that load a module
+ * at the same time (a service that mounts a file system and a shell that starts a command) must not be in them together, or the
+ * instruction fetch of one of them gets what the other one left half done - an "illegal instruction" in a perfectly good place.
+ * The scheduler is locked for the time of the operations (the interrupts are not: the display has to be served).
  */
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "FreeRTOS.h"
+#include "task.h"
 
 #define CACHE_WINDOW_LOW        0x3C000000UL
 #define CACHE_WINDOW_HIGH       0x3E000000UL
@@ -36,6 +44,11 @@ void Dmod_SyncCode(const void* Address, size_t Size)
 
     if (Size != 0U && end > CACHE_WINDOW_LOW && start < CACHE_WINDOW_HIGH)
     {
+        /* (the modules of the start are loaded before the scheduler runs: nothing to lock out then) */
+        const bool locked = xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED;
+        if (locked)
+            vTaskSuspendAll();
+
         /* The data cache holds the new code: into the RAM with it. The autoload (prefetch) is suspended meanwhile, so no line is
            loaded while the lines are written back. */
         uint32_t autoload = ( (uint32_t (*)( void ))ROM_CACHE_SUSPEND_DCACHE_AUTOLOAD )();
@@ -47,6 +60,9 @@ void Dmod_SyncCode(const void* Address, size_t Size)
         uintptr_t first = start & ~( line - 1U );
         uintptr_t items = ( end - first + line - 1U ) / line;
         ( (void (*)( uint32_t, uint32_t ))ROM_CACHE_INVALIDATE_ICACHE_ITEMS )( (uint32_t)( first + CACHE_CODE_OFFSET ), (uint32_t)items );
+
+        if (locked)
+            (void)xTaskResumeAll();
     }
 
     /* What the processor has fetched already is dropped (isync) */
