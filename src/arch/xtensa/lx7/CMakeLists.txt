@@ -10,13 +10,14 @@ set_target_properties(dmboot_startup PROPERTIES LINKER_LANGUAGE C)
 
 
 # ======================================================================
-#               Caches (the external RAM of the ESP32-S3)
+#               Caches (the external RAM of the ESP32-S3), the flash, the output of the log (the UART0)
 # ======================================================================
 # An object library: its Dmod_SyncCode() replaces the weak default of dmod, which a static library's member would not be linked
 # for (the same as the Cortex-M7 caches).
 add_library(dmboot_cpu OBJECT
     caches.c
     flash.c
+    dmlog_uart.c
 )
 
 dmod_set_current_allocator(dmboot_cpu)
