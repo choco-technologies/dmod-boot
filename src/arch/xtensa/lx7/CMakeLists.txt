@@ -22,13 +22,9 @@ add_library(dmboot_cpu OBJECT
 
 dmod_set_current_allocator(dmboot_cpu)
 
-# FreeRTOS: Dmod_SyncCode() keeps the scheduler from switching tasks in the middle of the cache operations (caches.c)
 target_link_libraries(dmboot_cpu
     PRIVATE
         dmod
-        freertos_kernel
-        freertos_config
-        dmboot_idf_headers
 )
 
 
