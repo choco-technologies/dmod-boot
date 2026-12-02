@@ -157,10 +157,9 @@ cmake --build build --target install-firmware
 
 Needs ESP-IDF (`IDF_PATH`: only its headers and `libxt_hal.a` are used; 5.2 and older work, the headers that 5.2 renamed are
 forwarded by `lib/dmosi-freertos/config/arch/xtensa_esp32`), the `xtensa-esp-elf` toolchain and `esptool` (`pip install esptool`).
-The FreeRTOS port of the kernel needs the patch of `lib/dmosi-freertos/patches` on a fresh checkout (see the README there).
+The FreeRTOS port is the one of dmosi-freertos (`lib/dmosi-freertos/portable/xtensa_esp32`): nothing is applied to the kernel.
 
 ```bash
-git -C lib/dmosi-freertos/lib/freertos apply ../../patches/freertos-xtensa-esp32.patch
 cmake -DBOARD=esp32s3-lcd28 -DCMAKE_BUILD_TYPE=MinSizeRel -DDMBOOT_ESP_PORT=/dev/ttyACM0 -S . -B build -G Ninja
 cmake --build build
 cmake --build build --target selector          # the selector (second stage bootloader), built by install-firmware as well
