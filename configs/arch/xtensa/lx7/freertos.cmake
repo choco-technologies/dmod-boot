@@ -32,11 +32,12 @@ target_compile_options(dmboot_idf_headers INTERFACE -Wno-unused-parameter)
 # would be in the wrong order for the linker)
 target_link_libraries(dmboot_idf_headers INTERFACE ${DMBOOT_IDF_DIR}/components/xtensa/esp32s3/libxt_hal.a)
 
-set(DMBOOT_FREERTOS_PORT_DIR ${CMAKE_SOURCE_DIR}/lib/dmosi-freertos/lib/freertos/portable/ThirdParty/GCC/Xtensa_ESP32)
+# (the port of dmosi-freertos, lib/dmosi-freertos/portable/xtensa_esp32)
+set(DMBOOT_FREERTOS_PORT_DIR ${DMOSI_FREERTOS_XTENSA_ESP32_PORT_DIR})
 add_library(dmboot_port_shim OBJECT
     ${CMAKE_SOURCE_DIR}/src/arch/xtensa/lx7/shim/port_shim.c
     ${CMAKE_SOURCE_DIR}/src/arch/xtensa/lx7/shim/panic.S
-    # (not in the list of the sources of the port in FreeRTOS-Kernel, and it has the tick and the handler of it)
+    # (not built by the port of dmosi-freertos: it has the tick and the handler of it)
     ${DMBOOT_FREERTOS_PORT_DIR}/port_systick.c
     # the table of the handlers of the interrupts and of the exceptions, xt_ints_on/off
     ${DMBOOT_IDF_DIR}/components/xtensa/xtensa_intr_asm.S)
