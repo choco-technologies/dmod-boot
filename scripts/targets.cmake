@@ -199,7 +199,24 @@ if(DMBOOT_BANK AND NOT DMBOOT_EMULATION AND DMBOOT_ARCH STREQUAL "xtensa")
         include(${CMAKE_CURRENT_LIST_DIR}/esptool.cmake)
         dmboot_esptool_syntax(${DMBOOT_ESPTOOL} DMBOOT_ESPTOOL)
     endif()
-    set(DMBOOT_ESP_PORT "/dev/ttyACM0" CACHE STRING "Serial port of the ESP32-S3 (its USB-Serial/JTAG) for esptool")
+    # What a board says about how it is connected (configs/board/<board>/board.cmake, before this file): DMBOOT_BOARD_ESP_PORT (the
+    # serial port: the USB-Serial/JTAG of the chip, /dev/ttyACM0, unless the board has a USB-UART bridge instead),
+    # DMBOOT_BOARD_ESPTOOL_BAUD (the baud rate of esptool, empty: its own), DMBOOT_BOARD_CONSOLE_VENDOR (the USB vendor id of that
+    # port, 303a is Espressif's) and DMBOOT_BOARD_CONSOLE_BAUD (the baud rate of the console).
+    if(NOT DMBOOT_BOARD_ESP_PORT)
+        set(DMBOOT_BOARD_ESP_PORT "/dev/ttyACM0")
+    endif()
+    if(NOT DMBOOT_BOARD_CONSOLE_VENDOR)
+        set(DMBOOT_BOARD_CONSOLE_VENDOR "303a")
+    endif()
+    if(NOT DMBOOT_BOARD_CONSOLE_BAUD)
+        set(DMBOOT_BOARD_CONSOLE_BAUD "115200")
+    endif()
+    set(DMBOOT_ESP_PORT "${DMBOOT_BOARD_ESP_PORT}" CACHE STRING "Serial port of the ESP32-S3 for esptool and the console (the default is the board's)")
+    set(DMBOOT_ESPTOOL_BAUD_ARGS "")
+    if(DMBOOT_BOARD_ESPTOOL_BAUD)
+        set(DMBOOT_ESPTOOL_BAUD_ARGS --baud ${DMBOOT_BOARD_ESPTOOL_BAUD})
+    endif()
     set(DMBOOT_BANK_IMAGE ${CMAKE_BINARY_DIR}/${MODULE_NAME}_bank_${DMBOOT_BANK}.bin)
     set(DMBOOT_SELECTOR_BUILD_DIR ${CMAKE_BINARY_DIR}/selector)
     set(DMBOOT_SELECTOR_BIN ${DMBOOT_SELECTOR_BUILD_DIR}/dmsel.bin)
@@ -207,7 +224,7 @@ if(DMBOOT_BANK AND NOT DMBOOT_EMULATION AND DMBOOT_ARCH STREQUAL "xtensa")
     math(EXPR DMBOOT_ESP_BANK_OFFSET "${DMBOOT_BANK_${DMBOOT_BANK}_ORIGIN} - ${DMBOOT_SELECTOR_ORIGIN}" OUTPUT_FORMAT HEXADECIMAL)
     math(EXPR DMBOOT_ESP_STORE_OFFSET "${DMBOOT_SELECTOR_STORE} - ${DMBOOT_SELECTOR_ORIGIN}" OUTPUT_FORMAT HEXADECIMAL)
     set(DMBOOT_ESP_STORE_SLOT 0x10000)  # the 64 kB page the store is in
-    set(DMBOOT_ESPTOOL_WRITE ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after ${DMBOOT_ESPTOOL_NO_RESET} ${DMBOOT_ESPTOOL_WRITE_FLASH} -fm keep -ff keep -fs keep)
+    set(DMBOOT_ESPTOOL_WRITE ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} ${DMBOOT_ESPTOOL_BAUD_ARGS} --after ${DMBOOT_ESPTOOL_NO_RESET} ${DMBOOT_ESPTOOL_WRITE_FLASH} -fm keep -ff keep -fs keep)
 
     # The monitor (dmlog_monitor through OpenOCD) reads the ring buffer of the log. The Xtensa can be read through OpenOCD only
     # halted, and OpenOCD's default target is the second, parked core: the monitor halts esp32s3.cpu0 around each access. (The
@@ -229,11 +246,11 @@ if(DMBOOT_BANK AND NOT DMBOOT_EMULATION AND DMBOOT_ARCH STREQUAL "xtensa")
         COMMENT "Building the selector...")
 
     set(INSTALL_FIRMWARE_COMMAND ${DMBOOT_ESPTOOL_WRITE} 0x0 ${DMBOOT_SELECTOR_BIN} ${DMBOOT_ESP_BANK_OFFSET} ${DMBOOT_BANK_IMAGE}
-        COMMAND ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after ${DMBOOT_ESPTOOL_HARD_RESET} ${DMBOOT_ESPTOOL_ERASE_REGION} ${DMBOOT_ESP_STORE_OFFSET} ${DMBOOT_ESP_STORE_SLOT})
+        COMMAND ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} ${DMBOOT_ESPTOOL_BAUD_ARGS} --after ${DMBOOT_ESPTOOL_HARD_RESET} ${DMBOOT_ESPTOOL_ERASE_REGION} ${DMBOOT_ESP_STORE_OFFSET} ${DMBOOT_ESP_STORE_SLOT})
     set(INSTALL_FIRMWARE_COMMENT "Installing the selector and the bank ${DMBOOT_BANK} on ${TARGET}...")
     add_custom_target(install-bank
         COMMAND ${DMBOOT_ESPTOOL_WRITE} ${DMBOOT_ESP_BANK_OFFSET} ${DMBOOT_BANK_IMAGE}
-        COMMAND ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after ${DMBOOT_ESPTOOL_HARD_RESET} ${DMBOOT_ESPTOOL_ERASE_REGION} ${DMBOOT_ESP_STORE_OFFSET} ${DMBOOT_ESP_STORE_SLOT}
+        COMMAND ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} ${DMBOOT_ESPTOOL_BAUD_ARGS} --after ${DMBOOT_ESPTOOL_HARD_RESET} ${DMBOOT_ESPTOOL_ERASE_REGION} ${DMBOOT_ESP_STORE_OFFSET} ${DMBOOT_ESP_STORE_SLOT}
         DEPENDS ${MODULE_NAME}.elf
         COMMENT "Writing the bank ${DMBOOT_BANK} only (the selector stays)...")
 endif()
@@ -277,7 +294,7 @@ add_custom_target(debug
 # They go to the SD card the script finds on the device (in /mnt, where
 # automount mounts it by its label or node name) - or to an absolute
 # DMBOOT_UPLOAD_DEST.
-# (the ESP32-S3: its USB port, which RESETS the board when it is opened - the upload waits for the boot, DMBOOT_UPLOAD_WAIT)
+# (the ESP32-S3: its port, which RESETS the board when it is opened - the upload waits for the boot, DMBOOT_UPLOAD_WAIT)
 if(DMBOOT_ESP_PORT)
     set(DMBOOT_UPLOAD_PORT_DEFAULT "${DMBOOT_ESP_PORT}")
 else()
@@ -287,7 +304,7 @@ set(DMBOOT_UPLOAD_PORT "${DMBOOT_UPLOAD_PORT_DEFAULT}" CACHE STRING "Serial port
 # (auto: opening the port of an ESP32-S3 resets it - the ports of other boards are not asked for a board that is not one)
 set(DMBOOT_UPLOAD_FIND_ARGS --board ${DMBOOT_BOARD_NAME} --build-id ${DMBOOT_BUILD_ID})
 if(DMBOOT_ARCH STREQUAL "xtensa")
-    list(APPEND DMBOOT_UPLOAD_FIND_ARGS --only-vendor 303a)
+    list(APPEND DMBOOT_UPLOAD_FIND_ARGS --only-vendor ${DMBOOT_BOARD_CONSOLE_VENDOR})
 else()
     list(APPEND DMBOOT_UPLOAD_FIND_ARGS --skip-vendor 303a)
 endif()
@@ -314,7 +331,7 @@ if(NOT DMBOOT_EMULATION)
     set(DMBOOT_CONSOLE_TERMINAL "" CACHE STRING "Terminal program of the console target: minicom, picocom, screen or miniterm (empty: the first one found)")
     if(DMBOOT_ARCH STREQUAL "xtensa")
         set(DMBOOT_CONSOLE_PORT_DEFAULT "${DMBOOT_ESP_PORT}")
-        set(DMBOOT_CONSOLE_BAUD_DEFAULT "115200")
+        set(DMBOOT_CONSOLE_BAUD_DEFAULT "${DMBOOT_BOARD_CONSOLE_BAUD}")
     else()
         set(DMBOOT_CONSOLE_PORT_DEFAULT "${DMBOOT_UPLOAD_PORT}")
         set(DMBOOT_CONSOLE_BAUD_DEFAULT "${DMBOOT_UPLOAD_BAUD}")

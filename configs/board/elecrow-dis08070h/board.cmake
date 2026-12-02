@@ -4,6 +4,14 @@
 # JTAG: the board is flashed with esptool over the UART (the ROM bootloader), and the log of the selector is not on the console.
 set(TARGET "ESP32S3" CACHE STRING "Target microcontroller" FORCE)
 
+# How the board is connected (scripts/targets.cmake): the UART0 bridge (CH340, USB 1a86) is the console and the port of esptool - not
+# the USB-Serial/JTAG of the chip (/dev/ttyACM0, Espressif's 303a), which may be another board's. The ROM's download mode talks to
+# esptool only at 115200 through this bridge; the console of the firmware is 921600.
+set(DMBOOT_BOARD_ESP_PORT        "/dev/ttyUSB0")
+set(DMBOOT_BOARD_ESPTOOL_BAUD    "115200")
+set(DMBOOT_BOARD_CONSOLE_VENDOR  "1a86")
+set(DMBOOT_BOARD_CONSOLE_BAUD    "921600")
+
 # The chip is the same family as on esp32s3-lcd28 (see its board.cmake for the description of the layout), but the flash is 4 MB, not 16 MB:
 # the selector (the ROM's SPI driver, the MMU) and the firmware (/ext) have to know it.
 set(DMBOOT_FLASH_SIZE       0x00400000)
