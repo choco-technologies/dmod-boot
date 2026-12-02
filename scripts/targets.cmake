@@ -195,6 +195,9 @@ if(DMBOOT_BANK AND NOT DMBOOT_EMULATION AND DMBOOT_ARCH STREQUAL "xtensa")
     find_program(DMBOOT_ESPTOOL NAMES esptool esptool.py DOC "esptool (pip install esptool)")
     if(NOT DMBOOT_ESPTOOL)
         message(WARNING "esptool not found: install-firmware and the selector need it (pip install esptool, or -DDMBOOT_ESPTOOL=<path>)")
+    else()
+        include(${CMAKE_CURRENT_LIST_DIR}/esptool.cmake)
+        dmboot_esptool_syntax(${DMBOOT_ESPTOOL} DMBOOT_ESPTOOL)
     endif()
     set(DMBOOT_ESP_PORT "/dev/ttyACM0" CACHE STRING "Serial port of the ESP32-S3 (its USB-Serial/JTAG) for esptool")
     set(DMBOOT_BANK_IMAGE ${CMAKE_BINARY_DIR}/${MODULE_NAME}_bank_${DMBOOT_BANK}.bin)
@@ -204,7 +207,7 @@ if(DMBOOT_BANK AND NOT DMBOOT_EMULATION AND DMBOOT_ARCH STREQUAL "xtensa")
     math(EXPR DMBOOT_ESP_BANK_OFFSET "${DMBOOT_BANK_${DMBOOT_BANK}_ORIGIN} - ${DMBOOT_SELECTOR_ORIGIN}" OUTPUT_FORMAT HEXADECIMAL)
     math(EXPR DMBOOT_ESP_STORE_OFFSET "${DMBOOT_SELECTOR_STORE} - ${DMBOOT_SELECTOR_ORIGIN}" OUTPUT_FORMAT HEXADECIMAL)
     set(DMBOOT_ESP_STORE_SLOT 0x10000)  # the 64 kB page the store is in
-    set(DMBOOT_ESPTOOL_WRITE ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after no-reset write-flash --flash-mode keep --flash-freq keep --flash-size keep)
+    set(DMBOOT_ESPTOOL_WRITE ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after ${DMBOOT_ESPTOOL_NO_RESET} ${DMBOOT_ESPTOOL_WRITE_FLASH} -fm keep -ff keep -fs keep)
 
     # The monitor (dmlog_monitor through OpenOCD) reads the ring buffer of the log. The Xtensa can be read through OpenOCD only
     # halted, and OpenOCD's default target is the second, parked core: the monitor halts esp32s3.cpu0 around each access. (The
@@ -226,11 +229,11 @@ if(DMBOOT_BANK AND NOT DMBOOT_EMULATION AND DMBOOT_ARCH STREQUAL "xtensa")
         COMMENT "Building the selector...")
 
     set(INSTALL_FIRMWARE_COMMAND ${DMBOOT_ESPTOOL_WRITE} 0x0 ${DMBOOT_SELECTOR_BIN} ${DMBOOT_ESP_BANK_OFFSET} ${DMBOOT_BANK_IMAGE}
-        COMMAND ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after hard-reset erase-region ${DMBOOT_ESP_STORE_OFFSET} ${DMBOOT_ESP_STORE_SLOT})
+        COMMAND ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after ${DMBOOT_ESPTOOL_HARD_RESET} ${DMBOOT_ESPTOOL_ERASE_REGION} ${DMBOOT_ESP_STORE_OFFSET} ${DMBOOT_ESP_STORE_SLOT})
     set(INSTALL_FIRMWARE_COMMENT "Installing the selector and the bank ${DMBOOT_BANK} on ${TARGET}...")
     add_custom_target(install-bank
         COMMAND ${DMBOOT_ESPTOOL_WRITE} ${DMBOOT_ESP_BANK_OFFSET} ${DMBOOT_BANK_IMAGE}
-        COMMAND ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after hard-reset erase-region ${DMBOOT_ESP_STORE_OFFSET} ${DMBOOT_ESP_STORE_SLOT}
+        COMMAND ${DMBOOT_ESPTOOL} --port ${DMBOOT_ESP_PORT} --after ${DMBOOT_ESPTOOL_HARD_RESET} ${DMBOOT_ESPTOOL_ERASE_REGION} ${DMBOOT_ESP_STORE_OFFSET} ${DMBOOT_ESP_STORE_SLOT}
         DEPENDS ${MODULE_NAME}.elf
         COMMENT "Writing the bank ${DMBOOT_BANK} only (the selector stays)...")
 endif()

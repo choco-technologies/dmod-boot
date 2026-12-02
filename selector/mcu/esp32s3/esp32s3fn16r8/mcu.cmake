@@ -19,10 +19,11 @@ endif()
 if(NOT DMSEL_ESPTOOL)
     message(FATAL_ERROR "esptool not found (pip install esptool, or -DDMSEL_ESPTOOL=<path>)")
 endif()
+# (-fm/-ff/-fs: the short forms of the options, the long ones are spelled differently in esptool 4 and 5)
 # (the size in the header of the image is the one the ROM configures its SPI driver with: DMBOOT_FLASH_SIZE of the board, 16 MB by default)
 set(DMSEL_FLASH_SIZE_MB 16)
 if(DMBOOT_FLASH_SIZE)
     math(EXPR DMSEL_FLASH_SIZE_MB "${DMBOOT_FLASH_SIZE} / 0x100000")
 endif()
-set(DMSEL_IMAGE_COMMAND ${DMSEL_ESPTOOL} --chip esp32s3 elf2image --flash-mode dio --flash-freq 40m --flash-size ${DMSEL_FLASH_SIZE_MB}MB
+set(DMSEL_IMAGE_COMMAND ${DMSEL_ESPTOOL} --chip esp32s3 elf2image -fm dio -ff 40m -fs ${DMSEL_FLASH_SIZE_MB}MB
     -o dmsel.bin dmsel.elf)
