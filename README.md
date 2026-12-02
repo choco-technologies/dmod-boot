@@ -453,7 +453,7 @@ are not removed by an upload.
   followed by `build/ext` on boards with `DMBOOT_EXT_DEVICE`. Modules downloaded from
   `ext.dmd` go to `${DMBOOT_EXT_MOUNT}/bin` (normally `/ext/bin`), using the same YMODEM
   transfer as `upload-ext`. The transfers run sequentially, including in parallel builds.
-  The external flash must already be formatted and mounted; run `format-ext` separately
+  A flash that takes no files (a new chip: no file system) is formatted first - see docs/external-flash.md; `format-ext` does it by hand
   on a new chip (see [external-flash.md](docs/external-flash.md)).
 
 ```bash

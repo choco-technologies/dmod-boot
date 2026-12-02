@@ -401,13 +401,20 @@ if(Python3_Interpreter_FOUND)
             USES_TERMINAL
             COMMENT "Creating ${DMBOOT_EXT_FS} on ${DMBOOT_EXT_DEVICE} over ${DMBOOT_UPLOAD_PORT} - ALL DATA IN IT IS LOST..."
         )
+        # A chip without a file system (or a mount point that is not there) cannot take the first file: ymodem on the
+        # device says so at once and the sender makes the file system with these commands and sends again (what
+        # format-ext does; ALL DATA IN THE FLASH IS LOST - it is only done when nothing can be written to it)
         set(DMBOOT_EXT_UPLOAD_COMMAND ${DMBOOT_EXT_CONSOLE_COMMAND}
-            --ensure-dir ${DMBOOT_EXT_MOUNT} --dest ${DMBOOT_EXT_MOUNT} --card none ${CMAKE_BINARY_DIR}/ext)
+            --ensure-dir ${DMBOOT_EXT_MOUNT} --dest ${DMBOOT_EXT_MOUNT} --card none
+            "--format-run=-umount ${DMBOOT_EXT_MOUNT}"
+            "--format-run=${DMBOOT_EXT_MKFS} ${DMBOOT_EXT_DEVICE}"
+            "--format-run=mount -t ${DMBOOT_EXT_FS} -o device=${DMBOOT_EXT_DEVICE} ${DMBOOT_EXT_MOUNT}"
+            ${CMAKE_BINARY_DIR}/ext)
         add_custom_target(upload-ext
             COMMAND ${DMBOOT_EXT_UPLOAD_COMMAND} --wait 5
             DEPENDS download_ext_modules
             USES_TERMINAL
-            COMMENT "Uploading build/ext to ${DMBOOT_EXT_MOUNT} over ${DMBOOT_UPLOAD_PORT} (YMODEM); run format-ext first on a new chip..."
+            COMMENT "Uploading build/ext to ${DMBOOT_EXT_MOUNT} over ${DMBOOT_UPLOAD_PORT} (YMODEM); a chip without a file system gets one first..."
         )
         # Keep both transfers in one target: parallel builds must not share the UART.
         add_dependencies(install-all download_ext_modules)

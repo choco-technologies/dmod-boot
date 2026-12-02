@@ -170,6 +170,10 @@ def packet(number, data, size):
 HEADER_TIMEOUT = 60.0
 
 
+class Unwritable(Exception):
+    """The device cancelled the transfer at its first file (what it said is the message)"""
+
+
 def wait_for(link, wanted, timeout, what):
     """One of `wanted` (bytes) - others skipped; CAN CAN: the device gave up"""
     end = time.monotonic() + timeout
@@ -314,7 +318,7 @@ def run_commands(link, commands, timeout, log):
 def ensure_dir(link, path, timeout):
     said = run_command(link, f'ls {path}', timeout)
     if re.search(r"Cannot access '" + re.escape(path), said) or 'No such file' in said:
-        raise Failure(f'{path} is not there on the device (not mounted? run format-ext on a new chip)')
+        raise Failure(f'{path} is not there on the device (not mounted?)')
 
 
 def mounted_cards(link):
@@ -473,6 +477,9 @@ def main():
     ap.add_argument('--run', action='append', default=[], metavar='COMMAND',
                     help='a shell command to run first (repeatable); a leading "-" lets it fail')
     ap.add_argument('--ensure-dir', metavar='DIR', help='fail unless DIR exists on the device (it is listed)')
+    ap.add_argument('--format-run', action='append', default=[], metavar='COMMAND',
+                    help='when the device cannot create the first file (no directory, nothing mounted there): run these shell '
+                         'commands (repeatable; a leading "-" lets one fail) - they create the file system - and send again once')
     ap.add_argument('--timeout', type=float, default=60.0, metavar='SECONDS', help='a --run command may take this long')
     ap.add_argument('--port', default='/dev/ttyACM0', help='the device console (default /dev/ttyACM0; auto: the port of --board)')
     ap.add_argument('--baud', type=int, default=921600)
@@ -514,41 +521,83 @@ def main():
         print(f'ymodem_send: {e}', file=sys.stderr)
         return 1
     transferring = False
+
+    def make_filesystem(reason):
+        log(f'  {reason}')
+        log(f'  creating the file system ({len(args.format_run)} command(s)) - ALL DATA ON IT IS LOST')
+        wait_shell(link, 5.0)
+        run_commands(link, args.format_run, args.timeout, log)
+        if args.ensure_dir:
+            ensure_dir(link, args.ensure_dir, args.timeout)
+
     try:
         if args.run or args.ensure_dir:
             wait_shell(link, args.wait)
             run_commands(link, args.run, args.timeout, log)
             if args.ensure_dir:
-                ensure_dir(link, args.ensure_dir, args.timeout)
+                try:
+                    ensure_dir(link, args.ensure_dir, args.timeout)
+                except Failure as e:
+                    if not args.format_run:
+                        raise
+                    make_filesystem(str(e))
         if not files:
             return 0
-        if args.no_command:
-            wait_for(link, (CRC,), 15.0, 'the receiver')
-        else:
-            dest = destination(link, args, log)
-            command = f'ymodem recv -d {dest}' if dest else 'ymodem recv'
-            until = time.monotonic() + args.wait
-            while True:
-                link.write(b'\r')
-                link.drain()
-                link.write(command.encode() + b'\r')
-                if receiver_ready(link, command.encode(), 8.0):
-                    break
-                if time.monotonic() >= until:
-                    raise Failure('no ymodem receiver answered (is the console on this port, ymodem installed?)')
-                log('  waiting for the device ...')
-        transferring = True
-        start, total = time.monotonic(), 0
-        for path, name in files:
-            total += send_file(link, path, name, args.block, progress)
-            log(f'\r  {name}: {os.path.getsize(path)} bytes')
-        send_packet(link, 0, b'', 128, 'the end of the batch')
-        seconds = max(time.monotonic() - start, 0.001)
-        said = link.drain(0.5).decode(errors='replace').strip()
-        log(f'{len(files)} file(s), {total} bytes in {seconds:.1f} s ({total / seconds / 1024:.1f} KiB/s)'
-            + (f', {link.retries} block(s) sent again' if link.retries else ''))
-        if said:
-            log(f'device: {said.splitlines()[0] if said.startswith("ymodem") else said}')
+
+        def transfer():
+            nonlocal transferring
+            if args.no_command:
+                wait_for(link, (CRC,), 15.0, 'the receiver')
+            else:
+                dest = destination(link, args, log)
+                command = f'ymodem recv -d {dest}' if dest else 'ymodem recv'
+                until = time.monotonic() + args.wait
+                while True:
+                    link.write(b'\r')
+                    link.drain()
+                    link.write(command.encode() + b'\r')
+                    if receiver_ready(link, command.encode(), 8.0):
+                        break
+                    if time.monotonic() >= until:
+                        raise Failure('no ymodem receiver answered (is the console on this port, ymodem installed?)')
+                    log('  waiting for the device ...')
+            transferring = True
+            start, total = time.monotonic(), 0
+            for index, (path, name) in enumerate(files):
+                try:
+                    total += send_file(link, path, name, args.block, progress)
+                except Failure as e:
+                    if index == 0 and 'cancelled' in str(e):
+                        raise Unwritable(link.drain(0.5).decode(errors='replace'))
+                    raise
+                log(f'\r  {name}: {os.path.getsize(path)} bytes')
+            send_packet(link, 0, b'', 128, 'the end of the batch')
+            seconds = max(time.monotonic() - start, 0.001)
+            said = link.drain(0.5).decode(errors='replace').strip()
+            log(f'{len(files)} file(s), {total} bytes in {seconds:.1f} s ({total / seconds / 1024:.1f} KiB/s)'
+                + (f', {link.retries} block(s) sent again' if link.retries else ''))
+            if said:
+                log(f'device: {said.splitlines()[0] if said.startswith("ymodem") else said}')
+            if re.search(r'ymodem: (cannot write|failed)', said):
+                raise Failure(said.splitlines()[0])
+
+        try:
+            transfer()
+        except Unwritable as e:
+            # The first file could not be created: the directory is not there, nothing is mounted at it (a new chip
+            # without a file system) or it is read-only. With --format-run the file system is made and the batch
+            # sent again, once.
+            said = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', str(e))
+            reason = next((l.strip() for l in said.splitlines() if 'ymodem: cannot write' in l),
+                          'the first file cannot be written')
+            if not args.format_run:
+                raise Failure(reason)
+            transferring = False
+            make_filesystem(reason)
+            try:
+                transfer()
+            except Unwritable:
+                raise Failure('the first file cannot be written even after the file system was created')
         return 0
     except Failure as e:
         try:
