@@ -58,8 +58,10 @@ cmake --build build --target upload-ext
 
 sends `build/ext` over the console (YMODEM) to `/ext`, so the modules land in **`/ext/bin`**, on the module search path.
 `install-all` also downloads and sends these files, after installing the firmware and before the SD card files (the SD card driver is on `/ext`), then restarts the device to start them.
-It uses `DMBOOT_UPLOAD_WAIT` while waiting for the console and requires the external flash to be formatted and mounted;
-it never runs `format-ext` automatically.
+It uses `DMBOOT_UPLOAD_WAIT` while waiting for the console. When nothing can be written to `/ext` - no file system there (a
+new chip), or the mount point is not there - the device's `ymodem` refuses the first file at once, and `upload-ext` /
+`install-all` then do what `format-ext` does (`umount`, `mklittlefs`, `mount`) and send again, once. **That destroys what
+was on the flash**, so it happens only when the first file cannot be created; an `/ext` that takes files is never formatted.
 
 Moving a module from `flash.dmd` to `ext.dmd` takes it out of the ROM - with its configuration: the `driver=`,
 `service=` and `rules=` files of the ext modules go to `build/ext/cfg` and from there to `/ext/cfg`, which libsystemd
