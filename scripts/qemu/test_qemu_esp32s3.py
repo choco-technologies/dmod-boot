@@ -158,6 +158,8 @@ def main():
             check(ok, "build/ext is sent to /ext with ymodem", said)
         with Machine(qemu, flash, efuse, sd) as m:
             out = wait_for(m, "ls /dev", "dmsdio0", 240)
+            for node in ("dmspix", "dmgpio0"):      # the nodes of one scan come one after another: the test waits for each
+                out = wait_for(m, "ls /dev", node, 60)
             for node in ("dmspix", "dmgpio0", "dmsdio0"):
                 check(node in out, f"/dev/{node} exists (a module of /ext)", out)
             out = wait_for(m, "ls /dev/dmsdio0", "0  ")
