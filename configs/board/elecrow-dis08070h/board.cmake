@@ -66,6 +66,7 @@ set(DMBOOT_DMSECRETS_PATH "/ext/secrets.vault" CACHE STRING "Path of the default
 # the services of configs/common/tools.dmd (ps, cat, memory, dmramfs, dmdevmon, dmutc, ...) and the SD card, the touch panel and the keyboard
 # (ext.dmd) are on /ext.
 set(DMBOOT_EXT_TOOLS ON CACHE BOOL "Put the shell tools and the services of tools.dmd on the external flash instead of in the firmware")
+set(DMBOOT_EXT_LICENSES_ON_SDCARD ON CACHE BOOL "The licenses of the ext modules go to the SD card (build/sdcard/lic), not to /ext: its 1.9 MB of littlefs is too small for them")
 
 # The buffer of dmlog: nothing reads the log on this board, and its internal RAM is short (the display and the SD card need DMA memory).
 # Tried: 2048 boots, 1024 does not (QEMU: no shell prompt).
