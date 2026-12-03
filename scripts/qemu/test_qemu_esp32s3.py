@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Regression test of the Elecrow DIS08070H firmware in the Espressif QEMU (esp32s3 machine).
 
-  test_qemu_esp32s3.py <qemu-install-dir> <images-dir>      (images: make-images.py)
+  test_qemu_esp32s3.py <qemu-install-dir> <images-dir> <ext-dir>      (images: make-images.py; ext-dir: build/ext)
 
-Boots the selector + bank A, works in the shell on the console (the UART0 of QEMU on a TCP socket): formats /ext and the microSD card
-(an SD card on GP-SPI2 in the SPI mode, as on the board), writes a file to each, restarts the machine (the images are kept) and reads
-the files back.
+Boots the selector + bank A, works in the shell on the console (the UART0 of QEMU on a TCP socket): formats /ext and sends build/ext to it
+with ymodem, as upload-ext does (the SD card, the touch, the tools and the network are modules of /ext, not of the firmware), restarts the
+machine (the images are kept), formats the microSD card (an SD card on GP-SPI2 in the SPI mode, as on the board), writes a file to each,
+restarts it once more and reads the files back.
 """
 import re
 import shutil
@@ -19,7 +20,7 @@ import os
 PROMPT = re.compile(rb"esp32s3fn16r8@/> $")
 ANSI = re.compile(rb"\x1b\[[0-9;]*m")
 PORT = 5555
-BOOT_TIMEOUT = 120
+BOOT_TIMEOUT = 300
 
 
 class Machine:
@@ -52,7 +53,11 @@ class Machine:
                                (self.proc.poll(), err.decode("latin1")[-2000:]))
         self.sock.settimeout(0.2)
         self.log = b""
-        self.wait_prompt(BOOT_TIMEOUT)
+        try:
+            self.wait_prompt(BOOT_TIMEOUT)
+        except BaseException:
+            self.__exit__()
+            raise
         return self
 
     def __exit__(self, *a):
@@ -63,12 +68,19 @@ class Machine:
     def wait_prompt(self, timeout):
         end = time.time() + timeout
         out = b""
+        quiet = time.time()
         while time.time() < end:
             try:
                 d = self.sock.recv(4096)
             except socket.timeout:
                 d = b""
             out += d
+            if d:
+                quiet = time.time()
+            elif time.time() - quiet > 3:
+                # The log of a service that ends can come after the prompt (the prompt is no longer the last): ask for another
+                self.sock.send(b"\r")
+                quiet = time.time()
             if PROMPT.search(ANSI.sub(b"", out)):
                 self.log += out
                 return ANSI.sub(b"", out).decode("latin1")
@@ -105,8 +117,27 @@ def wait_for(m, cmd, text, timeout=60):
     return out
 
 
+def dump_log(m, what):
+    """What the boot said about the drivers (the lines with a problem and the ones of the SD card): for a test that fails on the CI"""
+    text = ANSI.sub(b"", m.log).decode("latin1").replace("\r", "")
+    lines = [l for l in text.split("\n") if re.search(r"ERROR|WARN|FAIL|dmspi|dmsdio|dmdma|dmgpio", l)]
+    print(f"--- boot log ({what}): {len(lines)} lines of interest ---")
+    print("\n".join(lines[-80:]))
+
+
+def upload_ext(m, ext):
+    """Sends the directory to /ext with scripts/ymodem_send.py (the console of QEMU is a TCP port: the test lets go of it for that)"""
+    send = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ymodem_send.py")
+    m.sock.close()
+    r = subprocess.run([sys.executable, send, "--port", f"tcp:127.0.0.1:{PORT}", "--dest", "/ext", "--card", "none", "--block", "1024",
+                        "--wait", "30", ext], capture_output=True, text=True, timeout=1500)
+    m.sock = socket.create_connection(("127.0.0.1", PORT))
+    m.sock.settimeout(0.2)
+    return r.returncode == 0, (r.stdout + r.stderr)[-1500:]
+
+
 def main():
-    qemu, images = sys.argv[1], sys.argv[2]
+    qemu, images, ext = sys.argv[1], sys.argv[2], sys.argv[3]
     work = tempfile.mkdtemp()
     flash = os.path.join(work, "flash.bin")
     shutil.copy(os.path.join(images, "flash.bin"), flash)      # QEMU writes into it
@@ -118,17 +149,29 @@ def main():
         with Machine(qemu, flash, efuse, sd) as m:
             check("esp32s3fn16r8@/>" in ANSI.sub(b"", m.log).decode("latin1"), "boots to the shell")
             out = m.run("ls /dev")
-            for node in ("psram", "dmflashx", "dmuartx", "tty0", "dmspix", "dmgpio0", "dmdma0", "dmsdio0"):
+            for node in ("psram", "dmflashx", "dmuartx", "tty0", "dmdma0", "dmlcdtft0"):
                 check(node in out, f"/dev/{node} exists", out)
-            out = wait_for(m, "ls /dev/dmsdio0", "0  ")
-            check(re.search(r"^0 ", out, re.M) is not None, "the SD card is found (/dev/dmsdio0/0)", out)
-            out = m.run("ps")
-            check("dmell" in out, "ps lists the shell", out)
             out = m.run("mklittlefs /dev/dmflashx/ext", 120)
             check("done" in out, "mklittlefs formats /ext", out)
+            m.run("mount -t dmlittlefs -o device=/dev/dmflashx/ext /ext")
+            ok, said = upload_ext(m, ext)
+            check(ok, "build/ext is sent to /ext with ymodem", said)
+        with Machine(qemu, flash, efuse, sd) as m:
+            out = wait_for(m, "ls /dev", "dmsdio0", 240)
+            for node in ("dmspix", "dmgpio0"):      # the nodes of one scan come one after another: the test waits for each
+                out = wait_for(m, "ls /dev", node, 60)
+            for node in ("dmspix", "dmgpio0", "dmsdio0"):
+                check(node in out, f"/dev/{node} exists (a module of /ext)", out)
+            out = wait_for(m, "ls /dev/dmsdio0", "0  ")
+            check(re.search(r"^0 ", out, re.M) is not None, "the SD card is found (/dev/dmsdio0/0)", out)
+            if failed:
+                dump_log(m, "SD")
+            out = m.run("ps")
+            check("dmell" in out, "ps lists the shell", out)
             out = m.run("mkfatfs -t fat32 /dev/dmsdio0/0", 240)
             check("done" in out, "mkfatfs formats the SD card", out)
         with Machine(qemu, flash, efuse, sd) as m:
+            wait_for(m, "ls /dev", "dmsdio0", 240)
             m.run("write /ext/c.txt hello")
             out = m.run("cat /ext/c.txt")
             check("hello" in out, "the file written to /ext reads back", out)
@@ -138,6 +181,7 @@ def main():
             out = m.run("cat /mnt/dmsdio0_0p1/a.txt", 60)
             check("hello_sd" in out, "the file written to the SD card reads back", out)
         with Machine(qemu, flash, efuse, sd) as m:
+            wait_for(m, "ls /dev", "dmsdio0", 240)
             out = m.run("cat /ext/c.txt")
             check("hello" in out, "the file in /ext survives the restart", out)
             wait_for(m, "ls /mnt", "dmsdio0_0p1")

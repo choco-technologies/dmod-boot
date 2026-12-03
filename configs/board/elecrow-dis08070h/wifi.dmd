@@ -1,0 +1,5 @@
+#
+# The driver of the radio of the chip (DMBOOT_ELECROW_WIFI, board.cmake; it is added to flash.dmd at the end). It starts the radio, whose libraries are linked
+# into the firmware as @builtin (the 290 kB of the bank), and registers /dev/wlan0 and the interface wlan0 with dmnetif (flash.dmd).
+#
+dmespwifi driver=board/elecrow-dis08070h/wifi.ini

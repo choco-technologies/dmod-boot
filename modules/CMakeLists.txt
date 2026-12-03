@@ -364,7 +364,13 @@ set(DMBOOT_EXT_PACKAGE_DIR "${CMAKE_BINARY_DIR}/packages/ext")
 set(DMBOOT_EXT_MARKER_FILE "${CMAKE_CURRENT_BINARY_DIR}/ext.download_complete")
 set(DMBOOT_EXT_VIEWS_DIR "${DMBOOT_EXT_OUT_DIR}/views")
 set(DMBOOT_EXT_ICONS_DIR "${DMBOOT_EXT_OUT_DIR}/icons")
-set(DMBOOT_EXT_LICENSE_DIR "${DMBOOT_EXT_OUT_DIR}/lic")
+# The licenses of the ext modules: beside them, or - DMBOOT_EXT_LICENSES_ON_SDCARD - in build/sdcard/lic, where install-all sends them to the card.
+# A file system of 4 kB blocks (littlefs) spends a block on each license file and two on each directory: 51 modules are ~640 kB of a /ext of 1.9 MB.
+if(DMBOOT_EXT_LICENSES_ON_SDCARD)
+    set(DMBOOT_EXT_LICENSE_DIR "${DMBOOT_SDCARD_OUT_DIR}/lic")
+else()
+    set(DMBOOT_EXT_LICENSE_DIR "${DMBOOT_EXT_OUT_DIR}/lic")
+endif()
 set(DMBOOT_EXT_CONFIG_DIR "${DMBOOT_EXT_OUT_DIR}/cfg")
 dmboot_config_map("${DMBOOT_EXT_CONFIG_DIR}" DMBOOT_EXT_CONFIG_MAP)
 

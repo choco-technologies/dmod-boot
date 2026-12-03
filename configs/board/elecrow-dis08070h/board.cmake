@@ -59,6 +59,22 @@ set(DMBOOT_EXT_FS "dmlittlefs" CACHE STRING "File system of the external flash")
 set(DMBOOT_EXT_MKFS "mklittlefs" CACHE STRING "Command that creates it on the device (format-ext)")
 set(DMBOOT_EXT_MOUNT "/ext" CACHE STRING "Where the external flash is mounted")
 
+# The default vault of dmsecrets: the networks of Settings and wifid (wifid waits for the file to appear)
+set(DMBOOT_DMSECRETS_PATH "/ext/secrets.vault" CACHE STRING "Path of the default dmsecrets vault (DMSECRETS_PATH at boot); empty: not set")
+
+# The firmware keeps what brings /ext up and the display (dmlcdtft with its backlight: an error of /ext can be shown on it); the shell tools and
+# the services of configs/common/tools.dmd (ps, cat, memory, dmramfs, dmdevmon, dmutc, ...) and the SD card, the touch panel and the keyboard
+# (ext.dmd) are on /ext.
+set(DMBOOT_EXT_TOOLS ON CACHE BOOL "Put the shell tools and the services of tools.dmd on the external flash instead of in the firmware")
+set(DMBOOT_EXT_LICENSES_ON_SDCARD ON CACHE BOOL "The licenses of the ext modules go to the SD card (build/sdcard/lic), not to /ext: its 1.9 MB of littlefs is too small for them")
+
+# The radio of the chip (wifi.dmd goes to the end of flash.dmd). The emulator of the CI (QEMU) has no radio and the driver never gets past its
+# start there: its job builds with -DDMBOOT_ELECROW_WIFI=OFF.
+set(DMBOOT_ELECROW_WIFI ON CACHE BOOL "The driver of the radio of the chip (dmespwifi) is in the firmware")
+if(DMBOOT_ELECROW_WIFI)
+    list(APPEND DMBOOT_EXTRA_FLASH_DMD_FILES "${CMAKE_CURRENT_LIST_DIR}/wifi.dmd")
+endif()
+
 # The buffer of dmlog: nothing reads the log on this board, and its internal RAM is short (the display and the SD card need DMA memory).
 # Tried: 2048 boots, 1024 does not (QEMU: no shell prompt).
 set(DMBOOT_LOGS_SIZE 2048 CACHE STRING "Bytes of the buffer of dmlog")
