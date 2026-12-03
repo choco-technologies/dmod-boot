@@ -65,3 +65,38 @@ keyboard @screen 480x800
 # The layouts of the on-screen keyboard (libkeyboard: /ext/cfg/keyboards/libkeyboard/<name>.ini): without them the application ends at once.
 libkeyboard keyboard=keyboards/en.ini
 libkeyboard keyboard=keyboards/pl.ini
+
+#
+# The network over the Wi-Fi of the chip (dmespwifi, flash.dmd): the interface wlan0 comes with the driver; networkd.rules and dhcp.rules start
+# networkd@wlan0 (receives the frames, the stack) and dhcp@wlan0 (the lease) for it. "wifi" is the tool of dmnet (scan, connect, save a network).
+#
+dmarp
+dmroute
+dmip
+dmicmp service=icmp.ini
+ifconfig
+ip
+ping
+networkd service=networkd@.ini
+networkd rules=networkd.rules
+dmudp
+dhcpc service=dhcp@.ini
+dhcpc rules=dhcp.rules
+wifi
+
+#
+# The networks to connect to by themselves are saved in the "wifi" vault of dmsecrets (/ext/secrets.vault, board.cmake): dmcrypto does the
+# cryptography, the vault is opened with the key of the device secret, so nobody types a passphrase. wifid connects to the saved networks
+# when the interface appears.
+#
+crypto
+dmsecrets
+secrets
+wifid service=wifid@.ini
+wifid rules=wifid.rules
+
+#
+# Settings: the Wi-Fi switch, the networks in range, the password of a network (typed on the on-screen keyboard); a page for this screen.
+# The launcher lists it by its icon.
+#
+settings @screen 480x800

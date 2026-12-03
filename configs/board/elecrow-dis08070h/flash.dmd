@@ -40,3 +40,18 @@ automount rules=automount.rules
 # backlight on (IO2, a dmpwm output: the module has to be in the image, lcd.ini names it as a friend). The splash logo (board.cmake, DMBOOT_SPLASH_LOGO) is shown as soon as the driver is up.
 dmpwm
 dmlcdtft driver=board/elecrow-dis08070h/lcd.ini
+
+#
+# The Wi-Fi of the chip itself: /dev/wlan0 and the interface wlan0 of dmnetif. dmespwifi starts the radio (the libraries of Espressif are linked
+# into the firmware: the port of dmespwifi requires them as @builtin, 290 kB of the bank) and registers the interface with dmnetif, so those two
+# are here. The rest of the network (the stack, DHCP, the tools, the networks that are kept) is on /ext (ext.dmd): networkd.rules and dhcp.rules
+# start networkd@wlan0 and dhcp@wlan0 for the interface when it appears.
+#
+# The random generator of the chip (/dev/rng) and dmcrypto (/dev/crypto, its entropy source is /dev/rng) are the cryptography of the vault of the
+# networks (dmsecrets, /ext/secrets.vault: opened with the key of the device secret).
+#
+dmrng driver=mcu/esp32s3.ini
+dmcrypto driver=board/stm32f746g-disco/crypto.ini
+dmnetbridge
+dmnetif
+dmespwifi driver=board/elecrow-dis08070h/wifi.ini

@@ -59,6 +59,9 @@ set(DMBOOT_EXT_FS "dmlittlefs" CACHE STRING "File system of the external flash")
 set(DMBOOT_EXT_MKFS "mklittlefs" CACHE STRING "Command that creates it on the device (format-ext)")
 set(DMBOOT_EXT_MOUNT "/ext" CACHE STRING "Where the external flash is mounted")
 
+# The default vault of dmsecrets: the networks of Settings and wifid (wifid waits for the file to appear)
+set(DMBOOT_DMSECRETS_PATH "/ext/secrets.vault" CACHE STRING "Path of the default dmsecrets vault (DMSECRETS_PATH at boot); empty: not set")
+
 # The firmware keeps what brings /ext up and the display (dmlcdtft with its backlight: an error of /ext can be shown on it); the shell tools and
 # the services of configs/common/tools.dmd (ps, cat, memory, dmramfs, dmdevmon, dmutc, ...) and the SD card, the touch panel and the keyboard
 # (ext.dmd) are on /ext.
