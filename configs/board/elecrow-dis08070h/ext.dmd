@@ -24,7 +24,7 @@ inputd rules=inputd.rules
 # dmview) and starts the applications of the launcher in rents of the screen. Its unit starts one for every display dmdevfs reports.
 #
 phoneui
-phoneui service=phoneui@.ini
+phoneui service=board/elecrow-dis08070h/phoneui@.ini
 phoneui rules=phoneui.rules
 phoneui_view @screen 480x800
 
