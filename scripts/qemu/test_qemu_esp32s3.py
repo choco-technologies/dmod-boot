@@ -117,6 +117,14 @@ def wait_for(m, cmd, text, timeout=60):
     return out
 
 
+def dump_log(m, what):
+    """What the boot said about the drivers (the lines with a problem and the ones of the SD card): for a test that fails on the CI"""
+    text = ANSI.sub(b"", m.log).decode("latin1").replace("\r", "")
+    lines = [l for l in text.split("\n") if re.search(r"ERROR|WARN|FAIL|dmspi|dmsdio|dmdma|dmgpio", l)]
+    print(f"--- boot log ({what}): {len(lines)} lines of interest ---")
+    print("\n".join(lines[-80:]))
+
+
 def upload_ext(m, ext):
     """Sends the directory to /ext with scripts/ymodem_send.py (the console of QEMU is a TCP port: the test lets go of it for that)"""
     send = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ymodem_send.py")
@@ -154,6 +162,8 @@ def main():
                 check(node in out, f"/dev/{node} exists (a module of /ext)", out)
             out = wait_for(m, "ls /dev/dmsdio0", "0  ")
             check(re.search(r"^0 ", out, re.M) is not None, "the SD card is found (/dev/dmsdio0/0)", out)
+            if failed:
+                dump_log(m, "SD")
             out = m.run("ps")
             check("dmell" in out, "ps lists the shell", out)
             out = m.run("mkfatfs -t fat32 /dev/dmsdio0/0", 240)
