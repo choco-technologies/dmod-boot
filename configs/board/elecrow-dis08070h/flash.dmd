@@ -25,19 +25,12 @@ dmlittlefs
 mklittlefs
 
 #
-# The microSD card, in its SPI mode (dmsdio, bus=spi: board/elecrow-dis08070h/sdspi.ini of dmsdio): the slot is wired to the SPI lines
-# (SCK GPIO12, MOSI GPIO11, MISO GPIO13, CS GPIO10), the bus is the dmspi of the ini (GP-SPI2, all its own, the transfers go by dmdma), the chip
-# select a dmgpio output. dmsdio reports the card as a block device (/dev/dmsdio0/0, a node that appears when a card is found: there is no detect
-# line, dmdevmon looks for it every second).
-# automount (dmblock) mounts every FAT/exFAT volume dmdevfs reports as a block device at /mnt/<label> (or /mnt/<node name>) and unmounts it when the
-# card is gone; dmfatfs is the file system. A new card has none: create it once with `mkfatfs -t fat32 /dev/dmsdio0/0` (ALL DATA ON THE CARD IS LOST);
-# the volume is then /mnt/dmsdio0_0p1.
+# The microSD card is on /ext (ext.dmd): its driver (dmsdio over dmspi) and the file system (dmfatfs) are only needed once /ext is up. What stays here is
+# the DMA of the chip (the display scans out through it too), the pins (dmgpio) and automount (dmblock), which mounts every FAT/exFAT volume dmdevfs
+# reports as a block device at /mnt/<label> (or /mnt/<node name>) and unmounts it when the card is gone: it is in the firmware, so that umount /ext stops
+# its unit and the cards it mounted first.
 dmdma driver=mcu/esp32s3.ini
 dmgpio
-dmspi
-dmsdio driver=board/elecrow-dis08070h/sdspi.ini
-dmfatfs
-mkfatfs
 automount service=automount@.ini
 automount rules=automount.rules
 
@@ -47,16 +40,3 @@ automount rules=automount.rules
 # backlight on (IO2, a dmpwm output: the module has to be in the image, lcd.ini names it as a friend). The splash logo (board.cmake, DMBOOT_SPLASH_LOGO) is shown as soon as the driver is up.
 dmpwm
 dmlcdtft driver=board/elecrow-dis08070h/lcd.ini
-
-#
-# The touch panel: the GT911 on the I2C bus of the board (GPIO19/20), its reset line is the pin IO0 of the PCA9557 expander on the same bus
-# (board/elecrow-dis08070h/touch.ini of dmgt911: the bus, the reset and the panel in one friends_group). The panel is polled, the interrupt
-# line is not used. It is a generic input node (/dev/dmgt9110).
-dmi2c
-dmpca9557
-dmgt911 driver=board/elecrow-dis08070h/touch.ini
-
-#
-# The virtual keyboard of the screen (board/elecrow-dis08070h/vkbd.ini of dmvinput): a node (/dev/vkbd0) that takes key events by write() and gives
-# them to whatever reads input, in the group of the display - the on-screen keyboard (keyboard) types into it.
-dmvinput driver=board/elecrow-dis08070h/vkbd.ini

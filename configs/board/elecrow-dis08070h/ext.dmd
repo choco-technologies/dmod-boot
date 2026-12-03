@@ -1,7 +1,34 @@
 #
-# Elecrow DIS08070H modules of the external flash (/ext): they are too big for the 960 kB bank of the firmware.
+# Elecrow DIS08070H modules of the external flash (/ext): they are not needed to bring the system up (the firmware keeps the console, the way to /ext and the display).
 # They are sent by upload-ext (to /ext/bin, their units and rules to /ext/cfg) and start when the ext service has mounted /ext.
 #
+
+#
+# The microSD card, in its SPI mode (dmsdio, bus=spi: board/elecrow-dis08070h/sdspi.ini of dmsdio): the slot is wired to the SPI lines
+# (SCK GPIO12, MOSI GPIO11, MISO GPIO13, CS GPIO10), the bus is the dmspi of the ini (GP-SPI2, all its own, the transfers go by dmdma, flash.dmd), the chip
+# select a dmgpio output (flash.dmd). dmsdio reports the card as a block device (/dev/dmsdio0/0, a node that appears when a card is found: there is no
+# detect line, dmdevmon of tools.dmd looks for it every second). automount (flash.dmd) mounts the volume; dmfatfs is the file system. A new card has none:
+# create it once with `mkfatfs -t fat32 /dev/dmsdio0/0` (ALL DATA ON THE CARD IS LOST); the volume is then /mnt/dmsdio0_0p1.
+#
+dmspi
+dmsdio driver=board/elecrow-dis08070h/sdspi.ini
+dmfatfs
+mkfatfs
+
+#
+# The touch panel: the GT911 on the I2C bus of the board (GPIO19/20), its reset line is the pin IO0 of the PCA9557 expander on the same bus
+# (board/elecrow-dis08070h/touch.ini of dmgt911: the bus, the reset and the panel in one friends_group). The panel is polled, the interrupt
+# line is not used. It is a generic input node (/dev/dmgt9110).
+#
+dmi2c
+dmpca9557
+dmgt911 driver=board/elecrow-dis08070h/touch.ini
+
+#
+# The virtual keyboard of the screen (board/elecrow-dis08070h/vkbd.ini of dmvinput): a node (/dev/vkbd0) that takes key events by write() and gives
+# them to whatever reads input, in the group of the display - the on-screen keyboard (keyboard) types into it.
+#
+dmvinput driver=board/elecrow-dis08070h/vkbd.ini
 
 #
 # The graphical interface: dmdevfs reports the display (dmlcdtft, flash.dmd) to libsystemd, dmview.rules starts a dmview@<name> for it,
