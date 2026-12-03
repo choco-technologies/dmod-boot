@@ -24,6 +24,9 @@ dmflash driver=board/elecrow-dis08070h/flash.ini
 dmlittlefs
 mklittlefs
 
+# The shell's own `ls` (not only the one of /ext): what is on /ext and in /dev can be seen when /ext does not come up (format-ext, upload-ext use it)
+ls
+
 #
 # The microSD card is on /ext (ext.dmd): its driver (dmsdio over dmspi) and the file system (dmfatfs) are only needed once /ext is up. What stays here is
 # the DMA of the chip (the display scans out through it too), the pins (dmgpio) and automount (dmblock), which mounts every FAT/exFAT volume dmdevfs
@@ -54,4 +57,4 @@ dmrng driver=mcu/esp32s3.ini
 dmcrypto driver=board/stm32f746g-disco/crypto.ini
 dmnetbridge
 dmnetif
-dmespwifi driver=board/elecrow-dis08070h/wifi.ini
+# dmespwifi itself is in wifi.dmd (board.cmake: DMBOOT_ELECROW_WIFI): the emulator of the CI has no radio

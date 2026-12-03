@@ -241,7 +241,7 @@ jobs:
 
     - name: Build the firmware of the Elecrow DIS08070H
       run: |
-        cmake -S . -B build-elecrow -G Ninja -Wno-dev -DBOARD=elecrow-dis08070h -DCMAKE_BUILD_TYPE=MinSizeRel
+        cmake -S . -B build-elecrow -G Ninja -Wno-dev -DBOARD=elecrow-dis08070h -DCMAKE_BUILD_TYPE=MinSizeRel -DDMBOOT_ELECROW_WIFI=OFF   # (QEMU has no radio)
         cmake --build build-elecrow --target selector
         cmake --build build-elecrow
 
