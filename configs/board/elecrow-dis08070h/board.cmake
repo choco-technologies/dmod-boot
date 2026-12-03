@@ -4,6 +4,12 @@
 # JTAG: the board is flashed with esptool over the UART (the ROM bootloader), and the log of the selector is not on the console.
 set(TARGET "ESP32S3" CACHE STRING "Target microcontroller" FORCE)
 
+# The bank is 960 kB: with no optimisation (an empty CMAKE_BUILD_TYPE) the firmware is about 75 kB bigger and "the image does not fit in the bank".
+# The board is built for size unless the build type is given.
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE MinSizeRel CACHE STRING "Build type (MinSizeRel: the firmware has to fit in the bank)" FORCE)
+endif()
+
 # How the board is connected (scripts/targets.cmake): the UART0 bridge (CH340, USB 1a86) is the console and the port of esptool - not
 # the USB-Serial/JTAG of the chip (/dev/ttyACM0, Espressif's 303a), which may be another board's. The ROM's download mode talks to
 # esptool only at 115200 through this bridge; the console of the firmware is 921600.
