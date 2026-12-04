@@ -130,6 +130,11 @@ def save_log(m):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, f"boot{boots}.log"), "wb") as f:
             f.write(ANSI.sub(b"", m.log).replace(b"\r", b""))
+    # and to the output of the job, in a group (the artifact cannot always be downloaded), without the polling
+    text = ANSI.sub(b"", m.log).decode("latin1").replace("\r", "")
+    print(f"::group::console of boot {boots}")
+    print("\n".join(l for l in text.split("\n") if not POLL.match(l.strip())))
+    print("::endgroup::", flush=True)
 
 
 # What the test types again and again (ls of /dev while it waits for a node) and what it says: not of interest in the log
