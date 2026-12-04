@@ -246,7 +246,17 @@ jobs:
         cmake --build build-elecrow
 
     - name: Run the tests in QEMU
+      env:
+        QEMU_LOG_DIR: qemu-logs
       run: ./scripts/run_qemu_tests.sh build-elecrow "$QEMU_ESP32S3_DIR"
+
+    - name: Keep the console logs of QEMU
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: qemu-esp32s3-logs
+        path: qemu-logs
+        if-no-files-found: ignore
 
   build-all:
     name: All builds completed

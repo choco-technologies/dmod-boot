@@ -61,6 +61,7 @@ class Machine:
         return self
 
     def __exit__(self, *a):
+        save_log(self)
         self.sock.close()
         self.proc.kill()
         self.proc.wait()
@@ -117,12 +118,31 @@ def wait_for(m, cmd, text, timeout=60):
     return out
 
 
+boots = 0
+
+
+def save_log(m):
+    """The whole console of a boot to $QEMU_LOG_DIR/boot<n>.log (the CI keeps the directory as an artifact)"""
+    global boots
+    boots += 1
+    d = os.environ.get("QEMU_LOG_DIR")
+    if d:
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, f"boot{boots}.log"), "wb") as f:
+            f.write(ANSI.sub(b"", m.log).replace(b"\r", b""))
+
+
+# What the test types again and again (ls of /dev while it waits for a node) and what it says: not of interest in the log
+POLL = re.compile(r"^(esp32s3fn16r8@/>.*|null  devkey.*|dmsdio0|0  .*)$")
+
+
 def dump_log(m, what):
     """What the boot said about the drivers (the lines with a problem and the ones of the SD card): for a test that fails on the CI"""
     text = ANSI.sub(b"", m.log).decode("latin1").replace("\r", "")
-    lines = [l for l in text.split("\n") if re.search(r"ERROR|WARN|FAIL|dmspi|dmsdio|dmdma|dmgpio", l)]
+    lines = [l for l in text.split("\n") if not POLL.match(l.strip())
+             and re.search(r"ERROR|WARN|FAIL|dmspi|dmsdio|dmdma|dmgpio|dmfatfs|dmdevfs|dmell|load", l, re.I)]
     print(f"--- boot log ({what}): {len(lines)} lines of interest ---")
-    print("\n".join(lines[-80:]))
+    print("\n".join(lines[-150:]))
 
 
 def upload_ext(m, ext):
