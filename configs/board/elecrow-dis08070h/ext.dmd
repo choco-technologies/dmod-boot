@@ -61,6 +61,7 @@ phoneui_view @screen 480x800
 #
 hello @screen 480x800
 calculator @screen 480x800
+terminal @screen 480x800
 keyboard @screen 480x800
 # The layouts of the on-screen keyboard (libkeyboard: /ext/cfg/keyboards/libkeyboard/<name>.ini): without them the application ends at once.
 libkeyboard keyboard=keyboards/en.ini
