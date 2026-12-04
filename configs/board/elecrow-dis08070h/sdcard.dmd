@@ -1,0 +1,7 @@
+# The internal RTC uses the same ESP32-S3 configuration as T-Deck Pro.
+# dmutc on /ext binds the RTC and updates it with NTP once Wi-Fi is available.
+# Keep these modules on the card so the display and its apps fit on /ext.
+dmrtc driver=board/t-deck-pro/rtc.ini
+rtc
+dmdns service=dns.ini
+dmntp service=ntp.ini

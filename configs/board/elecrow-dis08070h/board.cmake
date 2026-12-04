@@ -67,6 +67,8 @@ set(DMBOOT_DMSECRETS_PATH "/ext/secrets.vault" CACHE STRING "Path of the default
 # (ext.dmd) are on /ext.
 set(DMBOOT_EXT_TOOLS ON CACHE BOOL "Put the shell tools and the services of tools.dmd on the external flash instead of in the firmware")
 set(DMBOOT_EXT_LICENSES_ON_SDCARD ON CACHE BOOL "The licenses of the ext modules go to the SD card (build/sdcard/lic), not to /ext: its 1.9 MB of littlefs is too small for them")
+# /ext shares this board's small flash with both firmware banks.
+set(DMBOOT_EXT_SKIP_FLASH_DUPLICATES ON)
 
 # The radio of the chip (wifi.dmd goes to the end of flash.dmd). The emulator of the CI (QEMU) has no radio and the driver never gets past its
 # start there: its job builds with -DDMBOOT_ELECROW_WIFI=OFF.
