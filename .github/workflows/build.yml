@@ -219,6 +219,10 @@ jobs:
   test-qemu-esp32s3:
     name: Test ESP32-S3 in QEMU
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]   # TEMP: reproduce a flaky failure
     container:
       # the image has the patched Espressif QEMU in $QEMU_ESP32S3_DIR (docker/Dockerfile.env)
       image: chocotechnologies/dmboot:1.1.0
@@ -254,7 +258,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: qemu-esp32s3-logs
+        name: qemu-esp32s3-logs-${{ matrix.attempt }}
         path: qemu-logs
         if-no-files-found: ignore
 
