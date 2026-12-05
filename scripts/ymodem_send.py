@@ -573,7 +573,8 @@ def main():
                     if index == 0 and 'cancelled' in str(e):
                         raise Unwritable(link.drain(0.5).decode(errors='replace'))
                     if 'cancelled' in str(e):
-                        said = link.drain(0.5).decode(errors='replace').strip()
+                        # (the receiver prints why after its last CANs - on a slow emulated machine seconds later)
+                        said = link.drain(3.0, 10.0).decode(errors='replace').replace('\x18', '').strip()
                         if said:
                             raise Failure(f'{e}; the device said: {said!r}')
                     raise
