@@ -8,3 +8,6 @@ dmntp service=ntp.ini
 
 # The notification driver supplies the active list to PhoneUI from /dev/notify.
 dmnotify driver=notify.ini
+
+# The launcher discovers the calculator icon and the application loads its view from the same package.
+calculator@>=0.3 @screen 480x800

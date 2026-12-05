@@ -59,8 +59,6 @@ phoneui_view @screen 480x800
 # The applications of the launcher (a module with an icon): they live in a rent of the phone's screen. keyboard is the on-screen keyboard:
 # phoneui rents it a strip under the application that asks for text (it types into the node of dmvinput, flash.dmd).
 #
-hello @screen 480x800
-calculator @screen 480x800
 terminal @screen 480x800
 keyboard @screen 480x800
 # The layouts of the on-screen keyboard (libkeyboard: /ext/cfg/keyboards/libkeyboard/<name>.ini): without them the application ends at once.
