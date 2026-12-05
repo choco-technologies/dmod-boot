@@ -5,3 +5,6 @@ dmrtc driver=board/t-deck-pro/rtc.ini
 rtc
 dmdns service=dns.ini
 dmntp service=ntp.ini
+
+# The notification driver supplies the active list to PhoneUI from /dev/notify.
+dmnotify driver=notify.ini
