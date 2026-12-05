@@ -211,7 +211,7 @@ def send_packet(link, number, data, size, what, retries=10, timeout=3.0):
     raise Failure(f'{what}: not acknowledged')
 
 
-def send_file(link, path, name, block, progress):
+def send_file(link, path, name, block, progress, block_timeout=3.0):
     size = os.path.getsize(path)
     header = name.encode() + b'\x00' + str(size).encode() + b'\x00'
     if len(header) > 128:
@@ -223,7 +223,7 @@ def send_file(link, path, name, block, progress):
     sent, number = 0, 1
     with open(path, 'rb') as f:
         while chunk := f.read(block):
-            send_packet(link, number, chunk, 128 if len(chunk) <= 128 else block, f'{name}: block {number}')
+            send_packet(link, number, chunk, 128 if len(chunk) <= 128 else block, f'{name}: block {number}', timeout=block_timeout)
             number += 1
             sent += len(chunk)
             progress(name, sent, size)
@@ -496,6 +496,9 @@ def main():
                     'under the shell\'s current directory)')
     ap.add_argument("--block", type=int, choices=(128, 1024), default=1024,
                     help='YMODEM block size (default 1024)')
+    ap.add_argument('--block-timeout', type=float, default=3.0, metavar='SECONDS',
+                    help='a data block is sent again when the device does not answer that long (default 3; a slow flash - an emulated '
+                         'one - may need much more: a block sent again while the device writes the first one is lost)')
     ap.add_argument('--no-command', action='store_true', help='ymodem recv is already running')
     ap.add_argument('--wait', type=float, default=0.0, metavar='SECONDS',
                     help='the device may still be starting: type the command again until it answers (after a flash)')
@@ -565,10 +568,14 @@ def main():
             start, total = time.monotonic(), 0
             for index, (path, name) in enumerate(files):
                 try:
-                    total += send_file(link, path, name, args.block, progress)
+                    total += send_file(link, path, name, args.block, progress, args.block_timeout)
                 except Failure as e:
                     if index == 0 and 'cancelled' in str(e):
                         raise Unwritable(link.drain(0.5).decode(errors='replace'))
+                    if 'cancelled' in str(e):
+                        said = link.drain(0.5).decode(errors='replace').strip()
+                        if said:
+                            raise Failure(f'{e}; the device said: {said!r}')
                     raise
                 log(f'\r  {name}: {os.path.getsize(path)} bytes')
             send_packet(link, 0, b'', 128, 'the end of the batch')

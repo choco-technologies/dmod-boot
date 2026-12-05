@@ -130,7 +130,7 @@ def upload_ext(m, ext):
     send = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ymodem_send.py")
     m.sock.close()
     r = subprocess.run([sys.executable, send, "--port", f"tcp:127.0.0.1:{PORT}", "--dest", "/ext", "--card", "none", "--block", "1024",
-                        "--wait", "30", ext], capture_output=True, text=True, timeout=1500)
+                        "--wait", "30", "--block-timeout", "60", ext], capture_output=True, text=True, timeout=1500)
     m.sock = socket.create_connection(("127.0.0.1", PORT))
     m.sock.settimeout(0.2)
     return r.returncode == 0, (r.stdout + r.stderr)[-1500:]
