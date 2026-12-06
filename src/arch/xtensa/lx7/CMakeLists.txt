@@ -18,14 +18,21 @@ add_library(dmboot_cpu OBJECT
     caches.c
     flash.c
     dmlog_uart.c
+    app_cpu.c
+    app_cpu_entry.S
 )
 
 dmod_set_current_allocator(dmboot_cpu)
 
+# (app_cpu.c: the registers of the chip, from the headers of ESP-IDF; the target is defined after this directory is processed)
 target_link_libraries(dmboot_cpu
     PRIVATE
         dmod
+        dmosi
+        dmboot_idf_headers
 )
+# (dmosi_freertos_smp.h: the cores a thread may run on)
+target_include_directories(dmboot_cpu PRIVATE ${CMAKE_SOURCE_DIR}/lib/dmosi-freertos/config)
 
 
 # ======================================================================

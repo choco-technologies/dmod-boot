@@ -39,6 +39,21 @@ if(NOT DMBOOT_MODULE_TYPE MATCHES "^(dmf|dmfc)$")
 endif()
 option(DMBOOT_NO_FLASH_MODULES "No modules in the firmware (no download, no main module, no shell): a port that has none built for its architecture yet" OFF)
 option(DMBOOT_EMULATION "Enable Renode emulation mode" OFF)
+option(DMBOOT_START_APP_CPU "ESP32-S3: start the second core (the APP CPU) at boot" OFF)
+option(DMBOOT_SMP "ESP32-S3: FreeRTOS on both cores (docs/esp32s3-smp.md); starts the second core" OFF)
+set(DMBOOT_SMP_DEFAULT_AFFINITY "1" CACHE STRING "ESP32-S3 SMP: the cores that a thread runs on unless told otherwise, a mask (1: core 0 only, 3: both)")
+option(DMBOOT_SMP_TEST "ESP32-S3 SMP: start threads that count on both cores at boot and log the result (a test)" OFF)
+if(DMBOOT_SMP)
+    option(DMBOOT_SMP_FPU_NO_PIN "ESP32-S3 SMP: do not pin the threads that use the FPU (a negative control of the test, wrong results are expected)" OFF)
+    if(DMBOOT_SMP_FPU_NO_PIN)
+        add_compile_definitions(PORT_FPU_NO_PIN=1)
+    endif()
+    if(DMBOOT_SMP_TEST)
+        add_compile_definitions(DMBOOT_SMP_TEST=1)
+    endif()
+    set(DMBOOT_START_APP_CPU ON CACHE BOOL "" FORCE)
+    add_compile_definitions(DMBOOT_SMP=1 DMBOOT_SMP_DEFAULT_AFFINITY=${DMBOOT_SMP_DEFAULT_AFFINITY})
+endif()
 option(DMBOOT_RENODE_WAIT_FOR_GDB "Keep the Renode machine paused until a GDB client continues it" OFF)
 
 # Convert relative manifest path to absolute so it remains valid when the
@@ -302,6 +317,7 @@ target_compile_definitions(${MODULE_NAME}.elf
         DMBOOT_IRQ_COUNT=${DMBOOT_IRQ_COUNT}
         DMBOOT_IRQ_MAX_HANDLERS_PER_IRQ=${DMBOOT_IRQ_MAX_HANDLERS_PER_IRQ}
         DMBOOT_EMULATION_ENABLED=${DMBOOT_EMULATION}
+        $<$<BOOL:${DMBOOT_START_APP_CPU}>:DMBOOT_START_APP_CPU=1>
         DMBOOT_SHELL_STRING="${DMBOOT_SHELL}"
         DMBOOT_MAIN_MODULE_ARGS_STRING="${DMBOOT_MAIN_MODULE_ARGS}"
         DMBOOT_SPLASH_LOGO_PATH_STRING="${DMBOOT_SPLASH_LOGO_PATH}"

@@ -668,6 +668,23 @@ int main(int argc, char** argv)
     // The exceptions of the core: a crash of a process is contained to it (the Cortex-M's vectors do it by themselves)
     extern void dmboot_xtensa_fault_init(void);
     dmboot_xtensa_fault_init();
+#ifdef DMBOOT_START_APP_CPU
+    // The second core of the chip (src/arch/xtensa/lx7/app_cpu.c)
+    extern int dmboot_app_cpu_start(void);
+    extern uint32_t dmboot_app_cpu_counter(void);
+    int app_cpu_result = dmboot_app_cpu_start();
+    DMOD_LOG_INFO("APP CPU: start result %d, counter %u\n", app_cpu_result, (unsigned int)dmboot_app_cpu_counter());
+#ifndef DMBOOT_SMP      // (with the SMP kernel the second core waits for the scheduler: it takes no jobs of the tests)
+    extern int dmboot_app_cpu_selftest(unsigned int interrupts);
+    DMOD_LOG_INFO("APP CPU: self-test (flash code and data, 100 interrupts) result %d\n", dmboot_app_cpu_selftest(100));
+    extern int dmboot_app_cpu_critical_test(uint32_t count, uint32_t* lost_locked, uint32_t* lost_unlocked);
+    uint32_t lost_locked = 0;
+    uint32_t lost_unlocked = 0;
+    int critical_result = dmboot_app_cpu_critical_test(200000, &lost_locked, &lost_unlocked);
+    DMOD_LOG_INFO("APP CPU: critical sections of two cores, 2 x 200000 increments: result %d, lost with the lock %u, without it %u\n",
+                  critical_result, (unsigned int)lost_locked, (unsigned int)lost_unlocked);
+#endif
+#endif
 #endif
     if(!Dmod_Initialize(DMBOOT_IRQ_COUNT, DMBOOT_IRQ_MAX_HANDLERS_PER_IRQ))
     {
@@ -726,6 +743,10 @@ int main(int argc, char** argv)
     {
         DMOD_LOG_WARN("The thread that handles faults stays where it is when a heap is added\n");
     }
+#if defined(DMBOOT_SMP) && defined(DMBOOT_SMP_TEST)
+    extern void dmboot_smp_test_start(void);
+    dmboot_smp_test_start();
+#endif
     startup_thread = dmosi_thread_create(startup_devices, NULL, 1, 8192, "boot", NULL);
     DMOD_ASSERT_MSG(startup_thread != NULL, "Cannot create boot initialization task");
     if (startup_thread == NULL) return 1;

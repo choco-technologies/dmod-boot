@@ -47,7 +47,13 @@ typedef struct
     void * arg;
 } xt_interrupt_entry_t;
 
-extern xt_interrupt_entry_t _xt_interrupt_table[ 32 ];
+/* the entries of the cores are one after the other: [ line * the number of cores + core ]; this runs on the first core */
+#ifdef DMBOOT_SMP
+    #define XT_CORES    2
+#else
+    #define XT_CORES    1
+#endif
+extern xt_interrupt_entry_t _xt_interrupt_table[ 32 * XT_CORES ];
 
 typedef struct
 {
@@ -61,6 +67,9 @@ typedef struct
 
 static flash_work_t work;
 
+extern int dmboot_cpu_park_other( void );
+extern void dmboot_cpu_unpark_other( void );
+
 /* Runs with the caches off: nothing here (and nothing it calls) may be in the flash or the external RAM */
 static IRAM void flash_work( void * arg )
 {
@@ -68,6 +77,14 @@ static IRAM void flash_work( void * arg )
     uint32_t ps, dcache, icache;
 
     __asm__ __volatile__( "rsil %0, 15" : "=a"( ps ) :: "memory" );
+    /* the other core (if it runs) waits in the internal RAM until this is done: the caches are shared */
+    if( dmboot_cpu_park_other() != 0 )
+    {
+        w->result = -ETIMEDOUT;
+        __asm__ __volatile__( "wsr.ps %0; rsync" :: "a"( ps ) : "memory" );
+        w->done = 1;
+        return;
+    }
     dcache = ( ( uint32_t ( * )( void ) )ROM_CACHE_SUSPEND_DCACHE )();
     icache = ( ( uint32_t ( * )( void ) )ROM_CACHE_SUSPEND_ICACHE )();
 
@@ -84,6 +101,7 @@ static IRAM void flash_work( void * arg )
                                                                      w->size == 0U ? SECTOR_SIZE : w->size );
     ( ( void ( * )( uint32_t ) )ROM_CACHE_RESUME_ICACHE )( icache );
     ( ( void ( * )( uint32_t ) )ROM_CACHE_RESUME_DCACHE )( dcache );
+    dmboot_cpu_unpark_other();
     __asm__ __volatile__( "wsr.ps %0; rsync" :: "a"( ps ) : "memory" );
     w->done = 1;
 }
@@ -93,9 +111,12 @@ static IRAM void flash_work( void * arg )
  * register windows of the task and runs the handler on the stack of the interrupts, which is in the internal RAM (the stack of the
  * caller may be in the external RAM). Nothing else is needed to make the work safe.
  */
-static int run( void )
+static int run_here( void )
 {
-    xt_interrupt_entry_t * entry = &_xt_interrupt_table[ FLASH_CPU_INTR ];
+    uint32_t prid;
+    __asm__ __volatile__( "rsr.prid %0" : "=a"( prid ) );
+    uint32_t core = ( prid >> 13 ) & 1U;     /* the core this thread runs on: the work is done by this one, the other one is parked */
+    xt_interrupt_entry_t * entry = &_xt_interrupt_table[ FLASH_CPU_INTR * XT_CORES + ( XT_CORES > 1 ? core : 0U ) ];
     uint32_t enable;
 
     work.done = 0;
@@ -109,6 +130,22 @@ static int run( void )
     }
     return work.result;
 }
+
+#ifdef DMBOOT_SMP
+/* Threads of both cores can write the flash: one at a time (the area of the work is one); the mutex is in app_cpu.c (dmosi.h cannot be
+ * included here: this file implements an API of dmboot) */
+extern void dmboot_flash_lock( void );
+extern void dmboot_flash_unlock( void );
+static int run( void )
+{
+    dmboot_flash_lock();
+    int result = run_here();
+    dmboot_flash_unlock();
+    return result;
+}
+#else
+#define run run_here
+#endif
 
 DMOD_BUILTIN_INPUT_API( dmboot, 1.0, int, _flash_erase, ( uint32_t offset, uint32_t size ) );
 

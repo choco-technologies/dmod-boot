@@ -42,11 +42,13 @@ int esp_cpu_set_watchpoint( int id, const void * addr, size_t size, int flags )
     return 0;
 }
 
-/* The port of a core asks the other core to yield: there is one core */
+/* The port of a core asks the other core to yield (the SMP build: a software interrupt of the matrix, see below) */
+#ifndef DMBOOT_SMP
 void esp_crosscore_int_send_yield( int core_id )
 {
     ( void ) core_id;
 }
+#endif
 
 /* ESP-IDF starts the application and the main task here: dmboot starts its own */
 void esp_startup_start_app_common( void )
@@ -115,7 +117,13 @@ typedef struct
     void * arg;
 } xt_interrupt_entry_t;
 
-extern xt_interrupt_entry_t _xt_interrupt_table[ 32 ];
+/* The table has the entries of the cores one after the other: [ line * the number of cores + core ] (xtensa_intr_asm.S of ESP-IDF) */
+#ifdef DMBOOT_SMP
+    #define XT_CORES    2
+#else
+    #define XT_CORES    1
+#endif
+extern xt_interrupt_entry_t _xt_interrupt_table[ 32 * XT_CORES ];
 extern void xt_unhandled_interrupt( void * );
 extern void Dmod_IrqAll( int IrqNumber );
 
@@ -134,10 +142,11 @@ void dmboot_xtensa_irq_init( int count )
     for( int line = 0; line < count; line++ )
     {
         /* the lines that the port or the firmware took (the tick, the yield) have a handler of their own */
-        if( _xt_interrupt_table[ line ].handler == xt_unhandled_interrupt )
+        /* (of the first core: the interrupts of the peripherals are routed to it) */
+        if( _xt_interrupt_table[ line * XT_CORES ].handler == xt_unhandled_interrupt )
         {
-            _xt_interrupt_table[ line ].handler = dmod_irq_dispatch;
-            _xt_interrupt_table[ line ].arg = ( void * ) ( uintptr_t ) line;
+            _xt_interrupt_table[ line * XT_CORES ].handler = dmod_irq_dispatch;
+            _xt_interrupt_table[ line * XT_CORES ].arg = ( void * ) ( uintptr_t ) line;
         }
     }
 }
@@ -222,3 +231,70 @@ void dmboot_start_watchdog( void )
     RTC_WDT_PROTECT = 0u;
     DMOD_LOG_INFO( "dmboot: the watchdog is on (a reset after %u ticks of the RTC clock without a feed)\n", ( unsigned ) WATCHDOG_TICKS );
 }
+
+#ifdef DMBOOT_SMP
+/*
+ * The interrupt that makes a core run its scheduler (portYIELD_CORE of the kernel): the software interrupt "from CPU n" of the chip is
+ * the interrupt of core n. A core raises it for another core by writing 1 to the register of that core (SYSTEM_CPU_INTR_FROM_CPU_n_REG); the
+ * handler on that core clears it and asks for a context switch on the way out of the interrupt (the same way the tick does).
+ */
+#include "soc/system_reg.h"
+#include "soc/interrupt_core0_reg.h"
+#include "soc/interrupt_core1_reg.h"
+#include "esp_attr.h"
+
+#define CROSSCORE_LINE      17          /* the CPU interrupt (level 1, external) the yield is routed to on both cores */
+
+extern void _frxt_setup_switch( void );
+extern void xt_ints_on( unsigned mask );
+
+static void IRAM_ATTR crosscore_yield_isr( void * arg )
+{
+    uint32_t prid;
+    __asm__ volatile( "rsr.prid %0" : "=r"( prid ) );
+    uint32_t core = ( prid >> 13 ) & 1U;
+
+    ( void ) arg;
+    REG_WRITE( SYSTEM_CPU_INTR_FROM_CPU_0_REG + 4U * core, 0U );
+    _frxt_setup_switch();
+}
+
+void IRAM_ATTR esp_crosscore_int_send_yield( int core_id )
+{
+    REG_WRITE( SYSTEM_CPU_INTR_FROM_CPU_0_REG + 4U * ( uint32_t ) core_id, 1U );
+}
+
+/* Called by each core for itself when it starts its scheduler */
+void dmboot_crosscore_init( int core_id )
+{
+    xt_interrupt_entry_t * entry = &_xt_interrupt_table[ CROSSCORE_LINE * XT_CORES + core_id ];
+
+    entry->handler = crosscore_yield_isr;
+    entry->arg = NULL;
+    REG_WRITE( SYSTEM_CPU_INTR_FROM_CPU_0_REG + 4U * ( uint32_t ) core_id, 0U );
+    if( core_id == 0 )
+    {
+        REG_WRITE( INTERRUPT_CORE0_CPU_INTR_FROM_CPU_0_MAP_REG, CROSSCORE_LINE );
+    }
+    else
+    {
+        REG_WRITE( INTERRUPT_CORE1_CPU_INTR_FROM_CPU_1_MAP_REG, CROSSCORE_LINE );
+    }
+    xt_ints_on( 1U << CROSSCORE_LINE );
+}
+#endif /* DMBOOT_SMP */
+
+#ifdef DMBOOT_SMP
+/* The compare and set of the spinlocks (esp_cpu.h): S32C1I, the internal RAM only (the locks of the kernel and of the firmware are there) */
+bool IRAM_ATTR esp_cpu_compare_and_set( volatile uint32_t * addr, uint32_t compare_value, uint32_t new_value )
+{
+    uint32_t value = new_value;
+
+    __asm__ volatile( "wsr.scompare1 %2\n"
+                      "s32c1i %0, %1, 0\n"
+                      : "+r"( value ), "+r"( addr )
+                      : "r"( compare_value )
+                      : "memory" );
+    return value == compare_value;
+}
+#endif
