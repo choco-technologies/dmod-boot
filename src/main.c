@@ -676,6 +676,12 @@ int main(int argc, char** argv)
     DMOD_LOG_INFO("APP CPU: start result %d, counter %u\n", app_cpu_result, (unsigned int)dmboot_app_cpu_counter());
     extern int dmboot_app_cpu_selftest(unsigned int interrupts);
     DMOD_LOG_INFO("APP CPU: self-test (flash code and data, 100 interrupts) result %d\n", dmboot_app_cpu_selftest(100));
+    extern int dmboot_app_cpu_critical_test(uint32_t count, uint32_t* lost_locked, uint32_t* lost_unlocked);
+    uint32_t lost_locked = 0;
+    uint32_t lost_unlocked = 0;
+    int critical_result = dmboot_app_cpu_critical_test(200000, &lost_locked, &lost_unlocked);
+    DMOD_LOG_INFO("APP CPU: critical sections of two cores, 2 x 200000 increments: result %d, lost with the lock %u, without it %u\n",
+                  critical_result, (unsigned int)lost_locked, (unsigned int)lost_unlocked);
 #endif
 #endif
     if(!Dmod_Initialize(DMBOOT_IRQ_COUNT, DMBOOT_IRQ_MAX_HANDLERS_PER_IRQ))

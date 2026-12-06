@@ -33,6 +33,19 @@ int dmboot_app_cpu_start( void );
  */
 int dmboot_app_cpu_selftest( unsigned int interrupts );
 
+/**
+ * @brief Both cores increment a shared variable `count` times each, in critical sections of dmod (Dmod_EnterCritical), and then
+ *        the same without them
+ *
+ * With the sections no update may be lost; without them some are (the test shows that it can fail).
+ *
+ * @param count         The increments of each core
+ * @param lost_locked   The updates lost with the critical sections (must be 0)
+ * @param lost_unlocked The updates lost without them
+ * @return 0 when the test ran, a negative errno otherwise
+ */
+int dmboot_app_cpu_critical_test( uint32_t count, uint32_t* lost_locked, uint32_t* lost_unlocked );
+
 /** @brief The counter the second core increments (it moves while the core runs) */
 uint32_t dmboot_app_cpu_counter( void );
 

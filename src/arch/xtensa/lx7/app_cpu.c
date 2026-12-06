@@ -17,6 +17,7 @@
 #include "soc/rtc_cntl_reg.h"
 #include "soc/extmem_reg.h"
 #include "soc/interrupt_core1_reg.h"
+#include "dmod.h"
 #include "dmboot_app_cpu.h"
 
 #define IRAM                    __attribute__((section(".iram1"), noinline, used))
@@ -54,12 +55,45 @@ typedef struct
     volatile uint32_t stop;             /* the first core asks the second one to stop (to park) */
     volatile uint32_t selftest_done;    /* the second core has run app_cpu_selftest() (code and data in the flash) */
     volatile uint32_t selftest_sum;     /* what it computed there */
+    volatile uint32_t job;              /* what the first core asks for: APP_CPU_JOB_* (0: nothing) */
+    volatile uint32_t job_count;        /* the argument of the job */
+    volatile uint32_t job_done;         /* the second core has finished the job */
 } app_cpu_state_t;
+
+#define APP_CPU_JOB_NONE        0U
+#define APP_CPU_JOB_LOCKED      1U      /* increment a shared variable inside critical sections */
+#define APP_CPU_JOB_UNLOCKED    2U      /* the same without them (shows that the test can fail) */
 
 app_cpu_state_t g_dmboot_app_cpu;
 
 /** Interrupts the second core has taken (incremented by xt_highint4 in app_cpu_entry.S) */
 volatile uint32_t g_dmboot_app_cpu_irq_count;
+
+/* The shared variables of the critical section test: both cores increment them (the first core in dmboot_app_cpu_critical_test()) */
+static volatile uint32_t s_shared_locked;
+static volatile uint32_t s_shared_unlocked;
+
+/* A read-modify-write of a shared variable, the way a non-atomic update is done; with the lock the two cores take turns, without
+   it the updates that happen between the read and the write of the other core are lost */
+static __attribute__((noinline)) void app_cpu_stress( uint32_t job, uint32_t count )
+{
+    volatile uint32_t* shared = ( job == APP_CPU_JOB_LOCKED ) ? &s_shared_locked : &s_shared_unlocked;
+
+    for( uint32_t i = 0U; i < count; i++ )
+    {
+        if( job == APP_CPU_JOB_LOCKED )
+        {
+            Dmod_EnterCritical();
+        }
+        uint32_t value = *shared;
+        __asm__ volatile( "nop\n nop\n nop\n nop" );
+        *shared = value + 1U;
+        if( job == APP_CPU_JOB_LOCKED )
+        {
+            Dmod_ExitCritical();
+        }
+    }
+}
 
 /* What the second core runs from the flash (the code through its instruction cache, the data through the data cache): the sum of
    words of the image and of a string. It is called from the IRAM code. */
@@ -102,6 +136,13 @@ IRAM void dmboot_app_cpu_main( void )
 
     while( g_dmboot_app_cpu.stop == 0U )
     {
+        if( g_dmboot_app_cpu.job != APP_CPU_JOB_NONE )
+        {
+            uint32_t job = g_dmboot_app_cpu.job;
+            app_cpu_stress( job, g_dmboot_app_cpu.job_count );
+            g_dmboot_app_cpu.job = APP_CPU_JOB_NONE;
+            g_dmboot_app_cpu.job_done = 1U;
+        }
         __asm__ volatile( "rsr.ccount %0" : "=r"( ccount ) );
         g_dmboot_app_cpu.ccount = ccount;
         g_dmboot_app_cpu.counter = g_dmboot_app_cpu.counter + 1U;
@@ -179,6 +220,51 @@ int dmboot_app_cpu_start( void )
         return -ETIMEDOUT;
     }
     return ( g_dmboot_app_cpu.prid == PRID_APP_CPU ) ? 0 : -ENODEV;
+}
+
+static int app_cpu_run_stress( uint32_t job, uint32_t count, uint32_t* result )
+{
+    volatile uint32_t* shared = ( job == APP_CPU_JOB_LOCKED ) ? &s_shared_locked : &s_shared_unlocked;
+
+    *shared = 0U;
+    g_dmboot_app_cpu.job_done = 0U;
+    g_dmboot_app_cpu.job_count = count;
+    g_dmboot_app_cpu.job = job;                 /* the second core starts now ... */
+    app_cpu_stress( job, count );               /* ... and so does this one */
+    for( uint32_t waited = 0U; waited < 2000000U && g_dmboot_app_cpu.job_done == 0U; waited += 10U )
+    {
+        ( ( void ( * )( uint32_t ) )ROM_DELAY_US )( 10U );
+    }
+    if( g_dmboot_app_cpu.job_done == 0U )
+    {
+        return -ETIMEDOUT;
+    }
+    *result = *shared;
+    return 0;
+}
+
+int dmboot_app_cpu_critical_test( uint32_t count, uint32_t* lost_locked, uint32_t* lost_unlocked )
+{
+    uint32_t locked;
+    uint32_t unlocked;
+
+    if( g_dmboot_app_cpu.state != DMBOOT_APP_CPU_RUNNING )
+    {
+        return -ENODEV;
+    }
+    int result = app_cpu_run_stress( APP_CPU_JOB_LOCKED, count, &locked );
+    if( result != 0 )
+    {
+        return result;
+    }
+    result = app_cpu_run_stress( APP_CPU_JOB_UNLOCKED, count, &unlocked );
+    if( result != 0 )
+    {
+        return result;
+    }
+    *lost_locked = 2U * count - locked;
+    *lost_unlocked = 2U * count - unlocked;
+    return 0;
 }
 
 uint32_t dmboot_app_cpu_counter( void )
