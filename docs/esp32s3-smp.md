@@ -64,3 +64,9 @@ FPU state would see the registers of someone else.
 - Test (`-DDMBOOT_SMP=ON -DDMBOOT_SMP_TEST=ON -DDMBOOT_SMP_DEFAULT_AFFINITY=3`): four threads keep a value in f6 while they spin for 12 ms
   (preempted by the tick). With the pin: 0 of 640 lost, the threads split 2+2 over the cores. Without it (`-DDMBOOT_SMP_FPU_NO_PIN=ON`): 116 of 640 lost.
 - A pinned thread does not move again, so the load is balanced only by where each thread was first run.
+
+## The test image needs memory
+
+`-DDMBOOT_SMP_TEST=ON` starts nine threads at boot (about 5 kB of stack each, with the guard). On a board whose main heap is ~190 kB (the ESP32-S3-LCD-2.8 has no external RAM heap) that is enough for the module loader to run out
+(`dmheap: Unable to allocate ... in any default heap`), the drivers - the display's too - fail to load and the screen stays black. Use the test only to read
+its results over JTAG, and flash a build without it to use the board.
