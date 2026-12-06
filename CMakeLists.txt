@@ -39,6 +39,7 @@ if(NOT DMBOOT_MODULE_TYPE MATCHES "^(dmf|dmfc)$")
 endif()
 option(DMBOOT_NO_FLASH_MODULES "No modules in the firmware (no download, no main module, no shell): a port that has none built for its architecture yet" OFF)
 option(DMBOOT_EMULATION "Enable Renode emulation mode" OFF)
+option(DMBOOT_START_APP_CPU "ESP32-S3: start the second core (the APP CPU) at boot" OFF)
 option(DMBOOT_RENODE_WAIT_FOR_GDB "Keep the Renode machine paused until a GDB client continues it" OFF)
 
 # Convert relative manifest path to absolute so it remains valid when the
@@ -302,6 +303,7 @@ target_compile_definitions(${MODULE_NAME}.elf
         DMBOOT_IRQ_COUNT=${DMBOOT_IRQ_COUNT}
         DMBOOT_IRQ_MAX_HANDLERS_PER_IRQ=${DMBOOT_IRQ_MAX_HANDLERS_PER_IRQ}
         DMBOOT_EMULATION_ENABLED=${DMBOOT_EMULATION}
+        $<$<BOOL:${DMBOOT_START_APP_CPU}>:DMBOOT_START_APP_CPU=1>
         DMBOOT_SHELL_STRING="${DMBOOT_SHELL}"
         DMBOOT_MAIN_MODULE_ARGS_STRING="${DMBOOT_MAIN_MODULE_ARGS}"
         DMBOOT_SPLASH_LOGO_PATH_STRING="${DMBOOT_SPLASH_LOGO_PATH}"

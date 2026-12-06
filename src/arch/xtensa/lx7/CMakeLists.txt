@@ -18,13 +18,17 @@ add_library(dmboot_cpu OBJECT
     caches.c
     flash.c
     dmlog_uart.c
+    app_cpu.c
+    app_cpu_entry.S
 )
 
 dmod_set_current_allocator(dmboot_cpu)
 
+# (app_cpu.c: the registers of the chip, from the headers of ESP-IDF; the target is defined after this directory is processed)
 target_link_libraries(dmboot_cpu
     PRIVATE
         dmod
+        dmboot_idf_headers
 )
 
 

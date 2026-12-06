@@ -668,6 +668,13 @@ int main(int argc, char** argv)
     // The exceptions of the core: a crash of a process is contained to it (the Cortex-M's vectors do it by themselves)
     extern void dmboot_xtensa_fault_init(void);
     dmboot_xtensa_fault_init();
+#ifdef DMBOOT_START_APP_CPU
+    // The second core of the chip (src/arch/xtensa/lx7/app_cpu.c)
+    extern int dmboot_app_cpu_start(void);
+    extern uint32_t dmboot_app_cpu_counter(void);
+    int app_cpu_result = dmboot_app_cpu_start();
+    DMOD_LOG_INFO("APP CPU: start result %d, counter %u\n", app_cpu_result, (unsigned int)dmboot_app_cpu_counter());
+#endif
 #endif
     if(!Dmod_Initialize(DMBOOT_IRQ_COUNT, DMBOOT_IRQ_MAX_HANDLERS_PER_IRQ))
     {
