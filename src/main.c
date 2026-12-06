@@ -674,6 +674,8 @@ int main(int argc, char** argv)
     extern uint32_t dmboot_app_cpu_counter(void);
     int app_cpu_result = dmboot_app_cpu_start();
     DMOD_LOG_INFO("APP CPU: start result %d, counter %u\n", app_cpu_result, (unsigned int)dmboot_app_cpu_counter());
+    extern int dmboot_app_cpu_selftest(unsigned int interrupts);
+    DMOD_LOG_INFO("APP CPU: self-test (flash code and data, 100 interrupts) result %d\n", dmboot_app_cpu_selftest(100));
 #endif
 #endif
     if(!Dmod_Initialize(DMBOOT_IRQ_COUNT, DMBOOT_IRQ_MAX_HANDLERS_PER_IRQ))

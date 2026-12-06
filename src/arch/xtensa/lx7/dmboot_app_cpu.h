@@ -23,6 +23,16 @@ typedef enum
  */
 int dmboot_app_cpu_start( void );
 
+/**
+ * @brief Check what the second core can do: run code of the flash and read its data (the sum it computed against the first core's),
+ *        and take interrupts (the first core raises them, each is waited for)
+ *
+ * @param interrupts    How many interrupts to raise
+ * @return 0 when all is as it should be; -ENODEV when the core does not run; -EAGAIN when it has not run its part yet;
+ *         -EIO when the sums differ; -ETIMEDOUT when an interrupt was not taken
+ */
+int dmboot_app_cpu_selftest( unsigned int interrupts );
+
 /** @brief The counter the second core increments (it moves while the core runs) */
 uint32_t dmboot_app_cpu_counter( void );
 
