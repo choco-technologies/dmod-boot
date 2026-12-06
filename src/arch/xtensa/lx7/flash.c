@@ -47,7 +47,13 @@ typedef struct
     void * arg;
 } xt_interrupt_entry_t;
 
-extern xt_interrupt_entry_t _xt_interrupt_table[ 32 ];
+/* the entries of the cores are one after the other: [ line * the number of cores + core ]; this runs on the first core */
+#ifdef DMBOOT_SMP
+    #define XT_CORES    2
+#else
+    #define XT_CORES    1
+#endif
+extern xt_interrupt_entry_t _xt_interrupt_table[ 32 * XT_CORES ];
 
 typedef struct
 {
@@ -95,7 +101,7 @@ static IRAM void flash_work( void * arg )
  */
 static int run( void )
 {
-    xt_interrupt_entry_t * entry = &_xt_interrupt_table[ FLASH_CPU_INTR ];
+    xt_interrupt_entry_t * entry = &_xt_interrupt_table[ FLASH_CPU_INTR * XT_CORES ];
     uint32_t enable;
 
     work.done = 0;

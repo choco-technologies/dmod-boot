@@ -40,6 +40,12 @@ endif()
 option(DMBOOT_NO_FLASH_MODULES "No modules in the firmware (no download, no main module, no shell): a port that has none built for its architecture yet" OFF)
 option(DMBOOT_EMULATION "Enable Renode emulation mode" OFF)
 option(DMBOOT_START_APP_CPU "ESP32-S3: start the second core (the APP CPU) at boot" OFF)
+option(DMBOOT_SMP "ESP32-S3: FreeRTOS on both cores (docs/esp32s3-smp.md); starts the second core" OFF)
+set(DMBOOT_SMP_DEFAULT_AFFINITY "1" CACHE STRING "ESP32-S3 SMP: the cores that a thread runs on unless told otherwise, a mask (1: core 0 only, 3: both)")
+if(DMBOOT_SMP)
+    set(DMBOOT_START_APP_CPU ON CACHE BOOL "" FORCE)
+    add_compile_definitions(DMBOOT_SMP=1 DMBOOT_SMP_DEFAULT_AFFINITY=${DMBOOT_SMP_DEFAULT_AFFINITY})
+endif()
 option(DMBOOT_RENODE_WAIT_FOR_GDB "Keep the Renode machine paused until a GDB client continues it" OFF)
 
 # Convert relative manifest path to absolute so it remains valid when the

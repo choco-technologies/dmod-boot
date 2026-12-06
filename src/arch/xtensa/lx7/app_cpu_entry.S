@@ -45,7 +45,7 @@ xt_highint4:
     movi    a0, dmboot_app_cpu_hi4_save
     s32i    a2, a0, 0
     s32i    a3, a0, 4
-    movi    a2, 0x600C0030                  /* SYSTEM_CPU_INTR_FROM_CPU_0_REG: the source of the interrupt */
+    movi    a2, 0x600C0038                  /* SYSTEM_CPU_INTR_FROM_CPU_2_REG: the source of the interrupt */
     movi    a3, 0
     s32i    a3, a2, 0
     memw

@@ -38,7 +38,7 @@
    of the system raises), routed to the CPU interrupt 24 of this core: a level 4 one, taken by xt_highint4 (app_cpu_entry.S) without
    the RTOS: the port of FreeRTOS is built for one core, its handlers of the levels 1-3 would use the structures of the first one. */
 #define APP_CPU_IRQ_LINE        24U
-#define APP_CPU_IRQ_RAISE_REG   SYSTEM_CPU_INTR_FROM_CPU_0_REG
+#define APP_CPU_IRQ_RAISE_REG   SYSTEM_CPU_INTR_FROM_CPU_2_REG   /* ("2": 0 and 1 are the yields of the cores of the SMP kernel) */
 
 /* The part of the flash the self-test sums (the data window that the selector maps) */
 #define SELFTEST_FLASH_WORDS    1024U
@@ -134,6 +134,21 @@ IRAM void dmboot_app_cpu_main( void )
     /* the interrupts of this core: only the one of the first core's request (level 4, no RTOS) */
     __asm__ volatile( "wsr.intenable %0\n rsync" :: "r"( 1U << APP_CPU_IRQ_LINE ) );
 
+#ifdef DMBOOT_SMP
+    /* The SMP kernel: this core waits (looking at the jobs of the tests meanwhile) until the first core starts the scheduler, and then it
+     * runs its own and never returns. */
+    {
+        extern volatile uint32_t port_smp_scheduler_started;
+        extern void vPortStartSchedulerOnSecondaryCore( void );
+
+        while( port_smp_scheduler_started == 0U )
+        {
+            __asm__ volatile( "nop" );
+        }
+        vPortStartSchedulerOnSecondaryCore();
+    }
+#endif
+
     while( g_dmboot_app_cpu.stop == 0U )
     {
         if( g_dmboot_app_cpu.job != APP_CPU_JOB_NONE )
@@ -193,7 +208,7 @@ int dmboot_app_cpu_start( void )
     app_cpu_buses_on();
 
     /* the source of the interrupt: the matrix of the second core routes it to the line of the level 4 */
-    REG_WRITE( INTERRUPT_CORE1_CPU_INTR_FROM_CPU_0_MAP_REG, APP_CPU_IRQ_LINE );
+    REG_WRITE( INTERRUPT_CORE1_CPU_INTR_FROM_CPU_2_MAP_REG, APP_CPU_IRQ_LINE );
     REG_WRITE( APP_CPU_IRQ_RAISE_REG, 0U );
 
     /* the stall that JTAG or a reset left, then the clock and the reset of the core (not when OpenOCD has done it already: that
