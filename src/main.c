@@ -743,6 +743,10 @@ int main(int argc, char** argv)
     {
         DMOD_LOG_WARN("The thread that handles faults stays where it is when a heap is added\n");
     }
+#if defined(DMBOOT_SMP) && defined(DMBOOT_SMP_TEST)
+    extern void dmboot_smp_test_start(void);
+    dmboot_smp_test_start();
+#endif
     startup_thread = dmosi_thread_create(startup_devices, NULL, 1, 8192, "boot", NULL);
     DMOD_ASSERT_MSG(startup_thread != NULL, "Cannot create boot initialization task");
     if (startup_thread == NULL) return 1;

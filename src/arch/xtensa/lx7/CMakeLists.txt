@@ -28,6 +28,7 @@ dmod_set_current_allocator(dmboot_cpu)
 target_link_libraries(dmboot_cpu
     PRIVATE
         dmod
+        dmosi
         dmboot_idf_headers
 )
 

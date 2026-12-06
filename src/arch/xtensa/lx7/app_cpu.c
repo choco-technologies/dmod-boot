@@ -16,6 +16,7 @@
 #include "soc/system_reg.h"
 #include "soc/rtc_cntl_reg.h"
 #include "soc/extmem_reg.h"
+#include "soc/interrupt_core0_reg.h"
 #include "soc/interrupt_core1_reg.h"
 #include "dmod.h"
 #include "dmboot_app_cpu.h"
@@ -67,7 +68,24 @@ typedef struct
 app_cpu_state_t g_dmboot_app_cpu;
 
 /** Interrupts the second core has taken (incremented by xt_highint4 in app_cpu_entry.S) */
-volatile uint32_t g_dmboot_app_cpu_irq_count;
+/* What the level 4 interrupt of a core uses (xt_highint4 in app_cpu_entry.S; the layout is its: 6 words per core) */
+typedef struct
+{
+    uint32_t            save[ 2 ];      /* a2 and a3 of the interrupted code */
+    volatile uint32_t   park_req;       /* the other core asks this one to park (wait in the interrupt until it is 0) */
+    volatile uint32_t   park_ack;       /* this core is parked */
+    uint32_t            src_reg;        /* the register that raises the interrupt of this core */
+    volatile uint32_t   count;          /* the interrupts taken */
+} hi4_core_t;
+
+#define CORE0_PARK_REG  ( SYSTEM_CPU_INTR_FROM_CPU_3_REG )
+volatile hi4_core_t dmboot_hi4_cores[ 2 ] =
+{
+    { { 0U, 0U }, 0U, 0U, SYSTEM_CPU_INTR_FROM_CPU_3_REG, 0U },        /* the first core: parked through the source 3 */
+    { { 0U, 0U }, 0U, 0U, APP_CPU_IRQ_RAISE_REG, 0U },                 /* the second one: the source 2 (the one of the tests too) */
+};
+#define g_dmboot_app_cpu_irq_count  ( dmboot_hi4_cores[ 1 ].count )
+static volatile uint32_t s_second_core_online;
 
 /* The shared variables of the critical section test: both cores increment them (the first core in dmboot_app_cpu_critical_test()) */
 static volatile uint32_t s_shared_locked;
@@ -133,6 +151,7 @@ IRAM void dmboot_app_cpu_main( void )
 
     /* the interrupts of this core: only the one of the first core's request (level 4, no RTOS) */
     __asm__ volatile( "wsr.intenable %0\n rsync" :: "r"( 1U << APP_CPU_IRQ_LINE ) );
+    s_second_core_online = 1U;
 
 #ifdef DMBOOT_SMP
     /* The SMP kernel: this core waits (looking at the jobs of the tests meanwhile) until the first core starts the scheduler, and then it
@@ -206,6 +225,15 @@ int dmboot_app_cpu_start( void )
     g_dmboot_app_cpu_irq_count = 0U;
 
     app_cpu_buses_on();
+
+    /* the first core can be parked by the second one the same way (the interrupt is level 4: the critical sections do not mask it) */
+    REG_WRITE( INTERRUPT_CORE0_CPU_INTR_FROM_CPU_3_MAP_REG, APP_CPU_IRQ_LINE );
+    REG_WRITE( CORE0_PARK_REG, 0U );
+    {
+        uint32_t enable;
+        __asm__ volatile( "rsr.intenable %0" : "=r"( enable ) );
+        __asm__ volatile( "wsr.intenable %0\n rsync" :: "r"( enable | ( 1U << APP_CPU_IRQ_LINE ) ) );
+    }
 
     /* the source of the interrupt: the matrix of the second core routes it to the line of the level 4 */
     REG_WRITE( INTERRUPT_CORE1_CPU_INTR_FROM_CPU_2_MAP_REG, APP_CPU_IRQ_LINE );
@@ -323,3 +351,187 @@ int dmboot_app_cpu_selftest( unsigned int interrupts )
 /*******************************************************************************
  * END OF FILE
  *******************************************************************************/
+
+#ifdef DMBOOT_SMP
+/*
+ * The test of the SMP kernel: threads that run at the same time on both cores. Every one of them increments two counters (one under a
+ * mutex of dmosi, one in a critical section of dmod) as a read, a pause and a write, so that a lost update shows; the cores each of them
+ * ran on are noted. The last one to finish tells the result.
+ */
+#include "dmosi.h"
+
+#define SMP_TEST_THREADS    4U
+#define SMP_TEST_LOOPS      60000U
+
+static volatile uint32_t s_smp_counter_mutex;
+static volatile uint32_t s_smp_counter_critical;
+static volatile uint32_t s_smp_cores_seen[ SMP_TEST_THREADS ];
+static volatile uint32_t s_smp_finished;
+static volatile uint32_t s_smp_flash_bad;
+static volatile uint32_t s_smp_flash_done;
+static dmosi_mutex_t s_smp_mutex;
+
+static uint32_t smp_core_id( void )
+{
+    uint32_t prid;
+    __asm__ volatile( "rsr.prid %0" : "=r"( prid ) );
+    return ( prid >> 13 ) & 1U;
+}
+
+static void smp_test_worker( void * arg )
+{
+    uint32_t index = ( uint32_t )( uintptr_t ) arg;
+
+    for( uint32_t i = 0U; i < SMP_TEST_LOOPS; i++ )
+    {
+        dmosi_mutex_lock( s_smp_mutex );
+        uint32_t v = s_smp_counter_mutex;
+        __asm__ volatile( "nop; nop; nop; nop" );
+        s_smp_counter_mutex = v + 1U;
+        dmosi_mutex_unlock( s_smp_mutex );
+
+        Dmod_EnterCritical();
+        v = s_smp_counter_critical;
+        __asm__ volatile( "nop; nop; nop; nop" );
+        s_smp_counter_critical = v + 1U;
+        Dmod_ExitCritical();
+
+        s_smp_cores_seen[ index ] |= 1U << smp_core_id();
+        if( ( i % 1000U ) == 0U )
+        {
+            dmosi_thread_sleep( 1U );        /* the thread leaves the core and comes back, maybe on the other one */
+        }
+    }
+
+    if( __atomic_add_fetch( &s_smp_finished, 1U, __ATOMIC_SEQ_CST ) == SMP_TEST_THREADS )
+    {
+        uint32_t seen = 0U;
+        for( uint32_t t = 0U; t < SMP_TEST_THREADS; t++ )
+        {
+            seen |= s_smp_cores_seen[ t ];
+        }
+        DMOD_LOG_INFO( "SMP test: %u threads x %u loops: mutex counter %u, critical counter %u (expected %u), cores seen mask %u\n",
+                       ( unsigned int ) SMP_TEST_THREADS, ( unsigned int ) SMP_TEST_LOOPS, ( unsigned int ) s_smp_counter_mutex,
+                       ( unsigned int ) s_smp_counter_critical, ( unsigned int )( SMP_TEST_THREADS * SMP_TEST_LOOPS ), ( unsigned int ) seen );
+    }
+}
+
+/* The lock of the flash operations (flash.c): taken once the scheduler runs (before it, there is one thread) */
+static dmosi_mutex_t s_flash_mutex;
+static volatile uint32_t s_flash_lock_taken;
+
+void dmboot_flash_lock( void )
+{
+    if( !dmosi_is_started() )
+    {
+        s_flash_lock_taken = 0U;
+        return;
+    }
+    if( s_flash_mutex == NULL )
+    {
+        s_flash_mutex = dmosi_mutex_create( false );
+    }
+    dmosi_mutex_lock( s_flash_mutex );
+    s_flash_lock_taken = 1U;
+}
+
+void dmboot_flash_unlock( void )
+{
+    if( s_flash_lock_taken != 0U )
+    {
+        s_flash_lock_taken = 0U;
+        dmosi_mutex_unlock( s_flash_mutex );
+    }
+}
+
+/* Writes the flash (an unused sector at the end of the bank B) while the workers above run on both cores */
+extern int dmboot_flash_erase( uint32_t offset, uint32_t size );
+extern int dmboot_flash_program( uint32_t offset, const void * data, uint32_t size );
+#define SMP_TEST_FLASH_SECTOR   0x6EF000U
+#define SMP_TEST_FLASH_ROUNDS   30U
+
+static void smp_flash_worker( void * arg )
+{
+    static uint8_t pattern[ 256 ];
+    uint32_t bad = 0U;
+    ( void ) arg;
+
+    for( uint32_t r = 0U; r < SMP_TEST_FLASH_ROUNDS; r++ )
+    {
+        for( uint32_t i = 0U; i < sizeof( pattern ); i++ )
+        {
+            pattern[ i ] = ( uint8_t )( i * 7U + r );
+        }
+        if( dmboot_flash_erase( SMP_TEST_FLASH_SECTOR, 4096U ) != 0 || dmboot_flash_program( SMP_TEST_FLASH_SECTOR, pattern, sizeof( pattern ) ) != 0 )
+        {
+            bad++;
+            continue;
+        }
+        const uint8_t * flash = ( const uint8_t * ) ( 0x3C000000UL + SMP_TEST_FLASH_SECTOR );
+        for( uint32_t i = 0U; i < sizeof( pattern ); i++ )
+        {
+            if( flash[ i ] != pattern[ i ] )
+            {
+                bad++;
+                break;
+            }
+        }
+        dmosi_thread_sleep( 2U );
+    }
+    s_smp_flash_bad = bad;
+    s_smp_flash_done = 1U;
+    DMOD_LOG_INFO( "SMP test: flash write on core %u while the workers run: %u rounds, %u bad\n", ( unsigned int ) smp_core_id(),
+                   ( unsigned int ) SMP_TEST_FLASH_ROUNDS, ( unsigned int ) bad );
+}
+
+void dmboot_smp_test_start( void )
+{
+    s_smp_mutex = dmosi_mutex_create( false );
+    for( uint32_t t = 0U; t < SMP_TEST_THREADS; t++ )
+    {
+        dmosi_thread_create( smp_test_worker, ( void * )( uintptr_t ) t, 1, 4096, "smptest", NULL );
+    }
+    dmosi_thread_create( smp_flash_worker, NULL, 1, 4096, "smpflash", NULL );
+}
+#endif /* DMBOOT_SMP */
+
+/*
+ * The caches are shared by the cores: while the flash is written (flash.c) nothing may be fetched from the flash or read from the external RAM,
+ * so the core that is not doing it waits in the interrupt of level 4 (code and data of the internal RAM). In IRAM: it runs with the caches off.
+ */
+int IRAM dmboot_cpu_park_other( void )
+{
+    uint32_t prid;
+    __asm__ volatile( "rsr.prid %0" : "=r"( prid ) );
+    uint32_t other = 1U - ( ( prid >> 13 ) & 1U );
+
+    if( other == 1U && !s_second_core_online )
+    {
+        return 0;
+    }
+    dmboot_hi4_cores[ other ].park_req = 1U;
+    __asm__ volatile( "memw" ::: "memory" );
+    REG_WRITE( other == 1U ? APP_CPU_IRQ_RAISE_REG : CORE0_PARK_REG, 1U );
+    for( uint32_t spins = 0U; spins < 4000000U && dmboot_hi4_cores[ other ].park_ack == 0U; spins++ )
+    {
+    }
+    if( dmboot_hi4_cores[ other ].park_ack == 0U )
+    {
+        dmboot_hi4_cores[ other ].park_req = 0U;
+        return -ETIMEDOUT;
+    }
+    return 0;
+}
+
+void IRAM dmboot_cpu_unpark_other( void )
+{
+    uint32_t prid;
+    __asm__ volatile( "rsr.prid %0" : "=r"( prid ) );
+    uint32_t other = 1U - ( ( prid >> 13 ) & 1U );
+
+    dmboot_hi4_cores[ other ].park_req = 0U;
+    __asm__ volatile( "memw" ::: "memory" );
+    for( uint32_t spins = 0U; spins < 4000000U && dmboot_hi4_cores[ other ].park_ack != 0U; spins++ )
+    {
+    }
+}
