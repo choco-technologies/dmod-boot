@@ -31,6 +31,8 @@ target_link_libraries(dmboot_cpu
         dmosi
         dmboot_idf_headers
 )
+# (dmosi_freertos_smp.h: the cores a thread may run on)
+target_include_directories(dmboot_cpu PRIVATE ${CMAKE_SOURCE_DIR}/lib/dmosi-freertos/config)
 
 
 # ======================================================================

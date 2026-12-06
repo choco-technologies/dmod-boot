@@ -359,6 +359,7 @@ int dmboot_app_cpu_selftest( unsigned int interrupts )
  * ran on are noted. The last one to finish tells the result.
  */
 #include "dmosi.h"
+#include "dmosi_freertos_smp.h"
 
 #define SMP_TEST_THREADS    4U
 #define SMP_TEST_LOOPS      60000U
@@ -484,6 +485,108 @@ static void smp_flash_worker( void * arg )
                    ( unsigned int ) SMP_TEST_FLASH_ROUNDS, ( unsigned int ) bad );
 }
 
+/*
+ * Threads that use the FPU: the port must pin each of them to the core where it used the FPU first (a thread that moved would count with
+ * the registers of another thread). Each sums i * 0.25 (exact in a float), sleeps now and then, and checks the sum; the cores it was seen
+ * on after the first use must be one. dmboot_fpu_test_* are for JTAG too.
+ */
+#define FPU_TEST_THREADS    4U
+#define FPU_TEST_N          4096U
+volatile uint32_t dmboot_fpu_test_ok;
+volatile uint32_t dmboot_fpu_test_bad;
+volatile uint32_t dmboot_fpu_test_last[ 3 ];                         /* the last register that was wrong: expected, read, the thread */
+volatile uint32_t dmboot_fpu_test_reg_bad;                           /* a register of the FPU that did not keep its value across a sleep */
+volatile uint32_t dmboot_fpu_test_cores_after[ FPU_TEST_THREADS ];   /* the cores the thread was seen on after its first float */
+volatile uint32_t dmboot_fpu_test_mask[ FPU_TEST_THREADS ];          /* its affinity mask at the end */
+extern volatile uint32_t port_fpu_count[ 2 ];
+extern void * volatile port_fpu_log[ 16 ];
+
+/* The registers of the FPU are not saved when a thread gives the core up by itself (they are caller-saved in the ABI); they are when the thread
+ * is preempted. So the value waits in f6 while the thread spins (no calls) for longer than a tick: the tick preempts it, another thread (of
+ * the same core, or the other core) uses the FPU meanwhile, and the value has to be there when it runs again. No other code of the FPU in
+ * this function: the compiler does not touch f6 between the two instructions. */
+static __attribute__((noinline)) uint32_t fpu_hold( uint32_t value )
+{
+    uint32_t back;
+    uint32_t start;
+    uint32_t now;
+
+    __asm__ volatile( "wfr f6, %0" :: "r"( value ) : "memory" );
+    __asm__ volatile( "rsr.ccount %0" : "=r"( start ) );
+    do
+    {
+        __asm__ volatile( "rsr.ccount %0" : "=r"( now ) );
+    } while( now - start < 3000000U );                  /* ~12 ms at 240 MHz: more than a tick (10 ms) */
+    __asm__ volatile( "rfr %0, f6" : "=r"( back ) :: "memory" );
+    return back;
+}
+
+static void fpu_test_worker( void * arg )
+{
+    uint32_t index = ( uint32_t )( uintptr_t ) arg;
+    volatile float acc = 0.0f;
+    uint32_t cores = 0U;
+
+    for( uint32_t round = 0U; round < 20U; round++ )
+    {
+        acc = 0.0f;
+        for( uint32_t i = 0U; i < FPU_TEST_N; i++ )
+        {
+            acc = acc + ( float ) i * 0.25f;
+            if( ( i % 512U ) == 0U )
+            {
+                /* A value in a register of the FPU across the sleep: if the thread moved to the other core without its state, the
+                 * register there holds the value of another thread (or none) */
+                uint32_t expected = 0x40000000U + ( index << 20 ) + ( round << 8 ) + ( i / 512U );
+                cores |= 1U << smp_core_id();
+                uint32_t back = fpu_hold( expected );
+                dmosi_thread_sleep( 1U );        /* (and the thread comes back, maybe on the other core) */
+                if( back != expected )
+                {
+                    dmboot_fpu_test_reg_bad++;
+                    dmboot_fpu_test_last[ 0 ] = expected;
+                    dmboot_fpu_test_last[ 1 ] = back;
+                    dmboot_fpu_test_last[ 2 ] = index;
+                }
+            }
+        }
+        if( acc != 0.25f * ( float )( FPU_TEST_N * ( FPU_TEST_N - 1U ) / 2U ) )
+        {
+            dmboot_fpu_test_bad++;
+        }
+        else
+        {
+            dmboot_fpu_test_ok++;
+        }
+    }
+    dmboot_fpu_test_cores_after[ index ] = cores;
+    dmboot_fpu_test_mask[ index ] = dmosi_freertos_thread_get_cores( NULL );
+    if( index == 0U )
+    {
+        dmosi_thread_sleep( 500U );
+        DMOD_LOG_INFO( "FPU test: ok %u bad %u, register bad %u; first uses: core0 %u core1 %u; cores seen %u/%u/%u/%u, masks %u/%u/%u/%u\n",
+                       ( unsigned int ) dmboot_fpu_test_ok, ( unsigned int ) dmboot_fpu_test_bad, ( unsigned int ) dmboot_fpu_test_reg_bad, ( unsigned int ) port_fpu_count[ 0 ],
+                       ( unsigned int ) port_fpu_count[ 1 ], ( unsigned int ) dmboot_fpu_test_cores_after[ 0 ],
+                       ( unsigned int ) dmboot_fpu_test_cores_after[ 1 ], ( unsigned int ) dmboot_fpu_test_cores_after[ 2 ],
+                       ( unsigned int ) dmboot_fpu_test_cores_after[ 3 ], ( unsigned int ) dmboot_fpu_test_mask[ 0 ],
+                       ( unsigned int ) dmboot_fpu_test_mask[ 1 ], ( unsigned int ) dmboot_fpu_test_mask[ 2 ], ( unsigned int ) dmboot_fpu_test_mask[ 3 ] );
+    }
+}
+
+/* A thread created pinned for good to the core of its creator (the flag of the API) */
+volatile uint32_t dmboot_pin_test_cores;
+volatile uint32_t dmboot_pin_test_mask;
+static void pin_test_worker( void * arg )
+{
+    ( void ) arg;
+    for( uint32_t i = 0U; i < 200U; i++ )
+    {
+        dmboot_pin_test_cores |= 1U << smp_core_id();
+        dmosi_thread_sleep( 1U );
+    }
+    dmboot_pin_test_mask = dmosi_freertos_thread_get_cores( NULL );
+}
+
 void dmboot_smp_test_start( void )
 {
     s_smp_mutex = dmosi_mutex_create( false );
@@ -492,6 +595,11 @@ void dmboot_smp_test_start( void )
         dmosi_thread_create( smp_test_worker, ( void * )( uintptr_t ) t, 1, 4096, "smptest", NULL );
     }
     dmosi_thread_create( smp_flash_worker, NULL, 1, 4096, "smpflash", NULL );
+    for( uint32_t t = 0U; t < FPU_TEST_THREADS; t++ )
+    {
+        dmosi_thread_create( fpu_test_worker, ( void * )( uintptr_t ) t, 1, 4096, "fputest", NULL );
+    }
+    dmosi_freertos_thread_create_on_cores( pin_test_worker, NULL, 1, 4096, "pintest", NULL, DMOSI_FREERTOS_CORES_CURRENT );
 }
 #endif /* DMBOOT_SMP */
 

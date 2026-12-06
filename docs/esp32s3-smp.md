@@ -48,3 +48,19 @@ portable/xtensa`: `port.c`, `portasm.S`, `portmacro.h`), written against an earl
 - dmosi/dmod code that assumes "interrupts off" is enough for mutual exclusion (grep `Dmod_EnterCritical`, `taskENTER_CRITICAL`).
 - Debug breakpoints and the stack guard of dmosi (`dmosi_stack_guard_select`) are per core registers.
 - The T-Deck cannot be power cycled: it is never used for this; the lcd28 is the only board for it.
+
+## FPU and the cores
+
+The state of the FPU stays in the core that used it until another thread takes the FPU there (lazy switching), and the registers are caller-saved
+(a thread that gives the core up by itself loses them; a preempted one keeps them). A thread that moves to the other core while it holds
+FPU state would see the registers of someone else.
+
+- The handler of the "coprocessor disabled" exception (`xtensa_vectors.S`) notes the thread (`port_fpu_pending[core]`), counts the use
+  (`port_fpu_count[core]`) and logs the last 8 threads of each core (`port_fpu_log`, TCB pointers).
+- `traceTASK_SWITCHED_OUT()` (FreeRTOSConfigArch.h), under the locks of the kernel, pins that thread to its core at its first switch out:
+  `uxCoreAffinityMask = 1 << core`. No other core can take the thread before it.
+- Work-around for a thread that must not move at all: `dmosi_freertos_thread_create_on_cores(..., DMOSI_FREERTOS_CORES_CURRENT)` or
+  `dmosi_freertos_thread_set_cores()` (`dmosi_freertos_smp.h`).
+- Test (`-DDMBOOT_SMP=ON -DDMBOOT_SMP_TEST=ON -DDMBOOT_SMP_DEFAULT_AFFINITY=3`): four threads keep a value in f6 while they spin for 12 ms
+  (preempted by the tick). With the pin: 0 of 640 lost, the threads split 2+2 over the cores. Without it (`-DDMBOOT_SMP_FPU_NO_PIN=ON`): 116 of 640 lost.
+- A pinned thread does not move again, so the load is balanced only by where each thread was first run.
