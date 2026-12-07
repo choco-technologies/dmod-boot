@@ -12,7 +12,7 @@
 #
 dmspi
 dmsdio driver=board/elecrow-dis08070h/sdspi.ini
-dmfatfs
+dmfatfs@>=0.4
 mkfatfs
 
 #
