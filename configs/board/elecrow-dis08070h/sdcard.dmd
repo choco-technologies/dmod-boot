@@ -11,3 +11,6 @@ dmnotify driver=notify.ini
 
 # The launcher discovers the calculator icon and the application loads its view from the same package.
 calculator@>=0.3 @screen 480x800
+
+# The System application (CPU, memory, disks, modules); the launcher finds its icon, its view is loaded from the package.
+system@>=0.2 @screen 480x800
