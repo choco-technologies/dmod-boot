@@ -21,7 +21,7 @@ dmpsram driver=board/elecrow-dis08070h.ini
 # A new flash has no file system: create it once with `mklittlefs /dev/dmflashx/ext` (ALL DATA IN IT IS LOST), or with
 # `cmake --build <dir> --target format-ext`.
 dmflash driver=board/elecrow-dis08070h/flash.ini
-dmlittlefs
+dmlittlefs@>=0.5
 mklittlefs
 
 # The shell's own `ls` (not only the one of /ext): what is on /ext and in /dev can be seen when /ext does not come up (format-ext, upload-ext use it)
