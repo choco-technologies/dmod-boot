@@ -57,3 +57,14 @@ target_link_libraries(dmboot_fault
         freertos_config
         dmboot_idf_headers
 )
+
+
+# ======================================================================
+#               The system reset (the Dmod_Reboot SAL operation of the chip)
+# ======================================================================
+# Include the override unconditionally: a weak SAL default already satisfies
+# the symbol, so a static archive member would otherwise not be extracted
+# (the same as the dmboot_power of the Cortex-M).
+add_library(dmboot_power OBJECT dmod_reboot.c)
+dmod_set_current_allocator(dmboot_power)
+target_link_libraries(dmboot_power PRIVATE dmod)

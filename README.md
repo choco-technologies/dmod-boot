@@ -482,10 +482,12 @@ scripts/ymodem_send.py --dest /mnt/sd/views view.dmv            # an absolute di
 
 The flash module set includes dmell's `reboot` command. On ARMv7-M targets
 (Cortex-M4 and Cortex-M7), it calls the `Dmod_Reboot()` SAL implementation
-and requests a system reset through SCB AIRCR (`SYSRESETREQ`). The implementation
-is linked as an object library so the weak SAL default cannot hide it.
-Other architectures retain the default `-ENOSYS` response until they implement
-this SAL operation.
+and requests a system reset through SCB AIRCR (`SYSRESETREQ`); on the ESP32-S3
+it sets the `SW_SYS_RST` bit of the RTC (`RTC_CNTL_OPTIONS0_REG`) - the reset
+of the panic handler, after which the boot ROM starts the selector again. The
+implementation is linked as an object library so the weak SAL default cannot
+hide it. Other architectures retain the default `-ENOSYS` response until they
+implement this SAL operation.
 
 `reboot` resets immediately and does not stop services or flush filesystems.
 Save pending work first. `reboot --help` shows usage without resetting.
