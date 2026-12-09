@@ -40,6 +40,7 @@ import sys
 import termios
 import time
 import tty
+import zlib
 
 SOH, STX, EOT, ACK, NAK, CAN, CRC = 0x01, 0x02, 0x04, 0x06, 0x15, 0x18, ord('C')
 BAUDS = {
@@ -186,7 +187,9 @@ def wait_for(link, wanted, timeout, what):
         if b == CAN:
             cans += 1
             if cans >= 2:
-                raise Failure(f'the device cancelled ({what})')
+                said = clean(link.drain(0.5, 2.0)).strip()
+                hint = ' (-5: a write failed - the file system is most likely full)' if 'failed (-5)' in said else ''
+                raise Failure(f'the device cancelled ({what})' + (f', it said: {said!r}' if said else '') + hint)
             continue
         cans = 0
         if b in wanted:
@@ -285,13 +288,27 @@ def run_command(link, command, timeout):
     raise Failure(f'"{command}" did not finish in {timeout:.0f} s' + (f'; the console said:\n{tail}' if tail else '; the console said nothing'))
 
 
-def wait_shell(link, wait):
-    """The shell answers: a prompt comes back to Enter - looked for again for `wait` seconds (the device is starting)"""
+def abort_receiver(link):
+    """Leave a ymodem receiver the device still runs (one of an earlier failed run answers 'C' / NAK for ever and takes
+    what is typed for data): CAN CAN, then wait for the shell"""
+    link.write(bytes([CAN] * 4))
+    link.drain(1.0, 3.0)
+    wait_shell(link, 5.0, cancel_stale=False)
+
+
+def wait_shell(link, wait, cancel_stale=True):
+    """The shell answers: a prompt comes back to Enter - looked for again for `wait` seconds (the device is starting).
+    A ymodem receiver of an earlier run (it says only 'C' or NAK) is cancelled: it would take every Enter for data."""
     until = time.monotonic() + wait
     while True:
         link.write(b'\r')
-        if PROMPT.search(clean(link.drain(0.8))):
+        said = link.drain(0.8)
+        if PROMPT.search(clean(said)):
             return
+        if cancel_stale and said and not said.strip(bytes([NAK, CRC, 13, 10])):
+            link.write(bytes([CAN] * 4))
+            link.drain(1.0, 3.0)
+            continue
         if time.monotonic() >= until:
             raise Failure('the shell does not answer (is the console on this port?)')
 
@@ -365,6 +382,71 @@ def destination(link, args, log):
     dest = f'{root}/{args.dest.strip("/")}' if args.dest.strip('/') else root
     log(f'  to {dest}')
     return dest
+
+
+SUM_LINE = re.compile(r'^#SUM ([0-9a-fA-F]+) (\d+) (.+?)\s*$')
+FS_LINE = re.compile(r'^#SUM-FS (\d+) (\d+) (\d+)\s*$')
+
+
+def device_sums(link, dest, timeout=30.0):
+    """({name: (crc32, size)}, (free blocks, blocks, block size) or None) of the files under `dest` on the device
+    (`ymodem sums`); (None, None) when it cannot tell (an older ymodem)"""
+    link.write(b'\r')
+    link.drain(0.5)
+    link.write(f'ymodem sums -d {dest}\r'.encode())
+    end = time.monotonic() + timeout
+    seen = bytearray()
+    while time.monotonic() < end:
+        b = link.read(max(0.0, min(1.0, end - time.monotonic())))
+        if b is None:
+            continue
+        seen.append(b)
+        if seen.endswith(b'#SUM-END\n') or seen.endswith(b'#SUM-END\r\n'):
+            break
+        if seen.endswith(b'\n') and b'Usage: ymodem' in seen:
+            return None, None           # (an older ymodem: no such command)
+    else:
+        return None, None
+    sums, fs = {}, None
+    for line in clean(bytes(seen)).split('\n'):
+        m = SUM_LINE.match(line.strip())
+        if m:
+            sums[m.group(3)] = (int(m.group(1), 16), int(m.group(2)))
+        m = FS_LINE.match(line.strip())
+        if m:
+            fs = tuple(int(g) for g in m.groups())
+    return sums, fs
+
+
+def check_room(todo, sums, fs):
+    """Fail at once when the volume cannot take what is to be sent, even counting the room the files they replace give
+    back (whole blocks; the directories and the file system's own data come on top, so what passes may still not fit -
+    but what is refused never would). The device cannot tell: nothing is refused."""
+    if fs is None:
+        return
+    free, _, block = fs
+    blocks = lambda size: -(-size // block)
+    need = sum(blocks(os.path.getsize(p)) for p, _ in todo)
+    back = sum(blocks(sums[n][1]) for _, n in todo if n in sums)
+    if need - back > free:
+        raise Failure(f'the files do not fit: {need} blocks of {block} bytes are to be written, the {back} the same '
+                      f'files have now are given back, and only {free} are free - send less (fewer modules, '
+                      'no licenses, fewer small files: each takes a whole block)')
+
+
+def local_sum(path):
+    crc = 0
+    with open(path, 'rb') as f:
+        while chunk := f.read(65536):
+            crc = zlib.crc32(chunk, crc)
+    return crc & 0xFFFFFFFF, os.path.getsize(path)
+
+
+def changed(files, sums):
+    """The files the device does not have as they are (the same size and CRC-32), the biggest first: they need the most room
+    and the most time, and what is left to send fits in what is freed"""
+    todo = [(p, n) for p, n in files if sums is None or sums.get(n) != local_sum(p)]
+    return sorted(todo, key=lambda f: os.path.getsize(f[0]), reverse=True)
 
 
 def files_of(sources):
@@ -496,6 +578,7 @@ def main():
                     'under the shell\'s current directory)')
     ap.add_argument("--block", type=int, choices=(128, 1024), default=1024,
                     help='YMODEM block size (default 1024)')
+    ap.add_argument('--no-sums', action='store_true', help='send every file: do not ask the device which ones it has already')
     ap.add_argument('--no-command', action='store_true', help='ymodem recv is already running')
     ap.add_argument('--wait', type=float, default=0.0, metavar='SECONDS',
                     help='the device may still be starting: type the command again until it answers (after a flash)')
@@ -521,6 +604,7 @@ def main():
         print(f'ymodem_send: {e}', file=sys.stderr)
         return 1
     transferring = False
+    commanded = False
 
     def make_filesystem(reason):
         log(f'  {reason}')
@@ -545,25 +629,45 @@ def main():
             return 0
 
         def transfer():
-            nonlocal transferring
+            nonlocal transferring, commanded
+            todo = changed(files, None)         # (all of them, the biggest first)
             if args.no_command:
                 wait_for(link, (CRC,), 15.0, 'the receiver')
             else:
                 dest = destination(link, args, log)
+                if not args.no_sums:
+                    wait_shell(link, args.wait)
+                    sums, fs = device_sums(link, dest or '.')
+                    if sums is None:
+                        log('  the device cannot tell which files it has (older ymodem): sending all')
+                    else:
+                        todo = changed(files, sums)
+                        log(f'  {len(files) - len(todo)} of {len(files)} file(s) are on the device already'
+                            + (f', sending {len(todo)} ({sum(os.path.getsize(p) for p, _ in todo)} bytes)' if todo else ''))
+                        if not todo:
+                            return
+                        check_room(todo, sums, fs)
                 command = f'ymodem recv -d {dest}' if dest else 'ymodem recv'
                 until = time.monotonic() + args.wait
                 while True:
                     link.write(b'\r')
-                    link.drain()
+                    said = link.drain()
+                    if not PROMPT.search(clean(said)) and (bytes([NAK]) in said or CRC in said):
+                        log('  a ymodem receiver of an earlier run is still waiting - cancelling it')
+                        abort_receiver(link)
                     link.write(command.encode() + b'\r')
+                    commanded = True
                     if receiver_ready(link, command.encode(), 8.0):
                         break
+                    # (not there yet: if it starts after all, it would eat the next command - leave it)
+                    abort_receiver(link)
+                    commanded = False
                     if time.monotonic() >= until:
                         raise Failure('no ymodem receiver answered (is the console on this port, ymodem installed?)')
                     log('  waiting for the device ...')
             transferring = True
             start, total = time.monotonic(), 0
-            for index, (path, name) in enumerate(files):
+            for index, (path, name) in enumerate(todo):
                 try:
                     total += send_file(link, path, name, args.block, progress)
                 except Failure as e:
@@ -574,7 +678,7 @@ def main():
             send_packet(link, 0, b'', 128, 'the end of the batch')
             seconds = max(time.monotonic() - start, 0.001)
             said = link.drain(0.5).decode(errors='replace').strip()
-            log(f'{len(files)} file(s), {total} bytes in {seconds:.1f} s ({total / seconds / 1024:.1f} KiB/s)'
+            log(f'{len(todo)} file(s), {total} bytes in {seconds:.1f} s ({total / seconds / 1024:.1f} KiB/s)'
                 + (f', {link.retries} block(s) sent again' if link.retries else ''))
             if said:
                 log(f'device: {said.splitlines()[0] if said.startswith("ymodem") else said}')
@@ -603,7 +707,9 @@ def main():
         try:
             if transferring:
                 link.write(bytes([CAN] * 4))     # (not into the shell: it would take them for commands)
-        except OSError:
+            elif commanded:
+                abort_receiver(link)
+        except (OSError, Failure):
             pass
         print(f'ymodem_send: {e}', file=sys.stderr)
         return 1
