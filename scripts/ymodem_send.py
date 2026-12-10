@@ -305,7 +305,7 @@ def wait_shell(link, wait, cancel_stale=True):
         said = link.drain(0.8)
         if PROMPT.search(clean(said)):
             return
-        if cancel_stale and said and not said.strip(bytes([NAK, CRC, 13, 10])):
+        if cancel_stale and (NAK in said or CRC in said) and not said.strip(bytes([NAK, CRC, 13, 10])):
             link.write(bytes([CAN] * 4))
             link.drain(1.0, 3.0)
             continue
