@@ -13,14 +13,8 @@ set(DMSEL_ARCH_CORE "cortex-m7" CACHE STRING "Core")
 set(DMSEL_MCU_SERIES "stm32f7" CACHE STRING "Series of the microcontroller (selector/mcu)")
 set(DMSEL_MCU "stm32f746xg" CACHE STRING "Microcontroller")
 
-# The toolchain of the architecture (the compiler has to be known before project())
-if(DMSEL_ARCH STREQUAL "xtensa")
-    set(CMAKE_SYSTEM_PROCESSOR xtensa)
-    set(DMSEL_TOOLCHAIN_PREFIX xtensa-esp32s3-elf-)
-else()
-    set(CMAKE_SYSTEM_PROCESSOR arm)
-    set(DMSEL_TOOLCHAIN_PREFIX arm-none-eabi-)
-endif()
+# The toolchain of the architecture (the compiler has to be known before project()): selector/arch/<arch>/toolchain.cmake
+include("${CMAKE_CURRENT_LIST_DIR}/../arch/${DMSEL_ARCH}/toolchain.cmake")
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_C_COMPILER ${DMSEL_TOOLCHAIN_PREFIX}gcc)
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
@@ -90,6 +84,10 @@ set_source_files_properties(${DMBOOT_DIR}/lib/dmlog/src/dmlog.c PROPERTIES COMPI
 target_include_directories(dmsel.elf PRIVATE ../include ${DMSEL_MCU_INCLUDE_DIR}
     ${DMBOOT_DIR}/lib/dmlog/include ${DMBOOT_DIR}/lib/dmod/inc ${CMAKE_BINARY_DIR}/gen)
 target_compile_definitions(dmsel.elf PRIVATE DMOD_EXTERNAL_REGISTRATION DMOD_CURRENT_ALLOCATOR="dmsel")
+# (what the mcu adds: mcu.cmake DMSEL_MCU_DEFINITIONS, DMSEL_MCU_LINK_OPTIONS - e.g. the directory of the symbols of its ROM)
+if(DMSEL_MCU_DEFINITIONS)
+    target_compile_definitions(dmsel.elf PRIVATE ${DMSEL_MCU_DEFINITIONS})
+endif()
 # The size of the flash chip of the board (board.cmake: DMBOOT_FLASH_SIZE; the mcu port assumes 16 MB when it is not set)
 if(DMBOOT_FLASH_SIZE)
     target_compile_definitions(dmsel.elf PRIVATE DMSEL_FLASH_SIZE=${DMBOOT_FLASH_SIZE}u)
@@ -114,7 +112,7 @@ foreach(script IN LISTS DMSEL_LINKER_SCRIPTS)
 endforeach()
 target_link_options(dmsel.elf PRIVATE ${DMSEL_CPU_FLAGS} -nostdlib -nostartfiles -Wl,--gc-sections
     -Wl,--defsym=DMSEL_ROM_ORIGIN=${DMBOOT_SELECTOR_ORIGIN} -Wl,--defsym=DMSEL_ROM_LENGTH=${DMSEL_ROM_LENGTH}
-    ${DMSEL_LINK_SCRIPT_OPTIONS} -Wl,-Map=${CMAKE_BINARY_DIR}/dmsel.map -lgcc)
+    ${DMSEL_MCU_LINK_OPTIONS} ${DMSEL_LINK_SCRIPT_OPTIONS} -Wl,-Map=${CMAKE_BINARY_DIR}/dmsel.map -lgcc)
 set_target_properties(dmsel.elf PROPERTIES LINK_DEPENDS "${DMSEL_LINKER_SCRIPTS}")
 # dmsel.bin: the bytes of the flash from the start of the selector; a chip whose ROM wants an image in a format of its own
 # (the header, the segments) sets DMSEL_IMAGE_COMMAND in mcu.cmake

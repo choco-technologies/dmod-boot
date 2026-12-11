@@ -614,6 +614,10 @@ static void on_heap_added(dmheap_context_t* heap, void* arg)
     }
 }
 
+/* What the chip sets up before dmod starts - the interrupt controller and the dispatch of its lines to the modules, the handlers of the
+ * exceptions (src/mcu/<series>); a target that needs nothing has no such function */
+extern void dmboot_mcu_init(void) __attribute__((weak));
+
 /* What the last run left when it crashed (the targets that keep it have it) */
 extern void dmboot_report_last_crash(void) __attribute__((weak));
 extern void dmboot_start_watchdog(void) __attribute__((weak));       /* (the targets that have a watchdog for a hang with no exception) */
@@ -661,6 +665,10 @@ int main(int argc, char** argv)
     }
     dmenv_set_root_context(dmenv_ctx);
 
+    if(dmboot_mcu_init != NULL)
+    {
+        dmboot_mcu_init();
+    }
 #ifdef __XTENSA__
     // The interrupts of the CPU that nothing took go to the modules (Dmod_IrqAll), like the IRQs of the ARM ports
     extern void dmboot_xtensa_irq_init(int count);

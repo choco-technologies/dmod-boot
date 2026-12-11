@@ -50,25 +50,19 @@ function(embed_binary_file)
     # Get absolute path
     get_filename_component(EMBED_INPUT_FILE_ABS "${EMBED_INPUT_FILE}" ABSOLUTE)
     
-    # Get the filename for default symbol names created by objcopy
-    # objcopy creates symbols like _binary_<sanitized_filename>_start/end/size
-    get_filename_component(EMBED_FILENAME "${EMBED_INPUT_FILE_ABS}" NAME)
-    string(REGEX REPLACE "[^a-zA-Z0-9]" "_" EMBED_FILENAME_SANITIZED "${EMBED_FILENAME}")
-
-    # Create object file using objcopy
-    # This converts the binary file into an ELF object with the data in a section
-    # Note: objcopy will create symbols _binary_<filename>_start, _binary_<filename>_end, _binary_<filename>_size
-    # but we'll rely on the linker script to create our custom symbols based on the section
+    # The symbols of the data are made by the linker script from the section
+    # The object is assembled by the compiler of the target, with its flags (scripts/embed_object.cmake): it has the attributes of
+    # the ABI of the code it is linked with
     add_custom_command(
         OUTPUT "${EMBED_OUTPUT_OBJECT}"
-        COMMAND ${CMAKE_OBJCOPY}
-            --input-target=binary
-            --output-target=${DMBOOT_OBJCOPY_OUTPUT_FORMAT}
-            --binary-architecture=${DMBOOT_OBJCOPY_BINARY_ARCH}
-            --rename-section .data=${EMBED_SECTION_NAME},alloc,load,readonly,data,contents
-            "${EMBED_INPUT_FILE_ABS}"
-            "${EMBED_OUTPUT_OBJECT}"
-        DEPENDS "${EMBED_INPUT_FILE_ABS}"
+        COMMAND ${CMAKE_COMMAND}
+            -DINPUT=${EMBED_INPUT_FILE_ABS}
+            -DOUTPUT=${EMBED_OUTPUT_OBJECT}
+            -DSECTION=${EMBED_SECTION_NAME}
+            -DCOMPILER=${CMAKE_C_COMPILER}
+            "-DFLAGS=${CMAKE_ASM_FLAGS}"
+            -P ${CMAKE_SOURCE_DIR}/scripts/embed_object.cmake
+        DEPENDS "${EMBED_INPUT_FILE_ABS}" ${CMAKE_SOURCE_DIR}/scripts/embed_object.cmake
         COMMENT "Embedding ${EMBED_INPUT_FILE} into section ${EMBED_SECTION_NAME}"
         VERBATIM
     )

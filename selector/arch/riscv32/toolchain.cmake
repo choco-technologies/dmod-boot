@@ -1,0 +1,5 @@
+# RISC-V 32: the toolchain of the selector (before project()); the same as the profile of dmod (riscv32-esp-elf by default)
+set(CMAKE_SYSTEM_PROCESSOR riscv32)
+if(NOT DMSEL_TOOLCHAIN_PREFIX)
+    set(DMSEL_TOOLCHAIN_PREFIX riscv32-esp-elf-)
+endif()
