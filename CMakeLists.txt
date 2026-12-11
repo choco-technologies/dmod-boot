@@ -202,13 +202,18 @@ endif()
 set(MODULES_DMP_FILE "${CMAKE_BINARY_DIR}/modules.dmp")
 set(MODULES_DMP_OBJECT "${CMAKE_BINARY_DIR}/__modules_dmp.o")
 
-# Create a custom command that will conditionally embed modules.dmp
+# The object of modules.dmp (an empty section when the build has no modules: scripts/embed_object.cmake)
 add_custom_command(
     OUTPUT "${MODULES_DMP_OBJECT}"
-    COMMAND ${CMAKE_COMMAND} -E echo "Checking for modules.dmp..."
-    COMMAND bash -c "if [ -s ${MODULES_DMP_FILE} ]; then echo 'Embedding modules.dmp'; ${CMAKE_OBJCOPY} --input-target=binary --output-target=${DMBOOT_OBJCOPY_OUTPUT_FORMAT} --binary-architecture=${DMBOOT_OBJCOPY_BINARY_ARCH} --rename-section .data=.embedded.modules_dmp,alloc,load,readonly,data,contents ${MODULES_DMP_FILE} ${MODULES_DMP_OBJECT}; else echo 'No modules.dmp found, creating empty object'; echo '.section .embedded.modules_dmp,\"a\"' | ${CMAKE_C_COMPILER} -c -x assembler -o ${MODULES_DMP_OBJECT} -; fi"
-    DEPENDS "${MODULES_DMP_FILE}" prepare_modules_dmp
-    COMMENT "Conditionally embedding modules.dmp if it exists"
+    COMMAND ${CMAKE_COMMAND}
+        -DINPUT=${MODULES_DMP_FILE}
+        -DOUTPUT=${MODULES_DMP_OBJECT}
+        -DSECTION=.embedded.modules_dmp
+        -DCOMPILER=${CMAKE_C_COMPILER}
+        "-DFLAGS=${CMAKE_ASM_FLAGS}"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_object.cmake
+    DEPENDS "${MODULES_DMP_FILE}" prepare_modules_dmp ${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_object.cmake
+    COMMENT "Embedding modules.dmp"
     VERBATIM
 )
 
@@ -379,6 +384,7 @@ target_link_options(${MODULE_NAME}.elf
         -T${CMAKE_CURRENT_SOURCE_DIR}/configs/mcu/${DMBOOT_MCU_SERIES}/${DMBOOT_MCU_NAME}/mcu.ld
         -T${DMBOOT_SECTIONS_LD}
         -Wl,-Map=${MODULE_NAME}.map
+        ${DMBOOT_MCU_LINK_OPTIONS}          # (what the chip's configs/mcu/<TARGET>.cmake adds, e.g. the symbols of its ROM)
 )
 
 target_link_libraries(${MODULE_NAME}.elf
@@ -427,6 +433,11 @@ target_link_libraries(${MODULE_NAME}.elf PRIVATE dmboot_fault)
 # Core-specific code that replaces weak defaults (e.g. the Cortex-M7 caches)
 if(TARGET dmboot_cpu)
     target_link_libraries(${MODULE_NAME}.elf PRIVATE dmboot_cpu)
+endif()
+
+# The chip's code (src/mcu/<series>): an object library, its functions replace weak defaults (the hooks of main.c, of dmod, of the port)
+if(TARGET dmboot_mcu)
+    target_link_libraries(${MODULE_NAME}.elf PRIVATE dmboot_mcu)
 endif()
 
 # ======================================================================

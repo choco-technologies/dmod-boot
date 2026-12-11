@@ -44,6 +44,7 @@ SECTIONS
       *(.glue_7t .glue_7);
       . = ALIGN(4);
       *(.rodata .rodata.* .gnu.linkonce.r.*);
+      *(.srodata .srodata.*);                    /* (RISC-V: the constant pools of GCC, e.g. .srodata.cst8) */
 
       . = ALIGN(4);
       *(.ARM.extab* .gnu.linkonce.armextab.*);   /* exception unwinding information */

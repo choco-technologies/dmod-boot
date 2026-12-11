@@ -89,14 +89,14 @@ function(dmboot_embed_dmffs name sourceDir section outObjectVar)
 
     add_custom_command(
         OUTPUT "${FS_OBJECT}"
-        COMMAND ${CMAKE_OBJCOPY}
-            --input-target=binary
-            --output-target=${DMBOOT_OBJCOPY_OUTPUT_FORMAT}
-            --binary-architecture=${DMBOOT_OBJCOPY_BINARY_ARCH}
-            --rename-section .data=${section},alloc,load,readonly,data,contents
-            "${FS_IMAGE}"
-            "${FS_OBJECT}"
-        DEPENDS "${FS_IMAGE}"
+        COMMAND ${CMAKE_COMMAND}
+            -DINPUT=${FS_IMAGE}
+            -DOUTPUT=${FS_OBJECT}
+            -DSECTION=${section}
+            -DCOMPILER=${CMAKE_C_COMPILER}
+            "-DFLAGS=${CMAKE_ASM_FLAGS}"
+            -P ${CMAKE_SOURCE_DIR}/scripts/embed_object.cmake
+        DEPENDS "${FS_IMAGE}" ${CMAKE_SOURCE_DIR}/scripts/embed_object.cmake
         COMMENT "Embedding ${name} filesystem into section ${section}"
         VERBATIM
     )
