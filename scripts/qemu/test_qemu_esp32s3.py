@@ -62,8 +62,14 @@ class Machine:
 
     def __exit__(self, *a):
         self.sock.close()
-        self.proc.kill()
-        self.proc.wait()
+        # SIGTERM: QEMU waits for the writes of the flash that are still on their way (the SPI flash writes its pages to
+        # the drive asynchronously) - with SIGKILL the last files of an upload could be missing in the next boot
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
 
     def wait_prompt(self, timeout):
         end = time.time() + timeout
@@ -156,6 +162,7 @@ def main():
             m.run("mount -t dmlittlefs -o device=/dev/dmflashx/ext /ext")
             ok, said = upload_ext(m, ext)
             check(ok, "build/ext is sent to /ext with ymodem", said)
+            m.run("umount /ext", 120)               # (what the next boot reads is on the flash)
         with Machine(qemu, flash, efuse, sd) as m:
             out = wait_for(m, "ls /dev", "dmsdio0", 240)
             for node in ("dmspix", "dmgpio0"):      # the nodes of one scan come one after another: the test waits for each
