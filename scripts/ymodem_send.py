@@ -201,6 +201,7 @@ def wait_for(link, wanted, timeout, what):
 
 def send_packet(link, number, data, size, what, retries=10, timeout=3.0):
     p = packet(number, data, size)
+    naks = silent = 0
     for attempt in range(retries):
         if attempt > 0:
             link.retries += 1
@@ -208,10 +209,14 @@ def send_packet(link, number, data, size, what, retries=10, timeout=3.0):
         try:
             if wait_for(link, (ACK, NAK), timeout, what) == ACK:
                 return
+            naks += 1
         except Failure as e:
             if 'cancelled' in str(e):
                 raise
-    raise Failure(f'{what}: not acknowledged')
+            silent += 1
+    said = clean(link.drain(0.5, 3.0)).strip()
+    raise Failure(f'{what}: not acknowledged ({naks} x NAK, {silent} x silence of {timeout:.0f} s)'
+                  + (f', the device said: {said[-600:]!r}' if said else ', the device said nothing'))
 
 
 def send_file(link, path, name, block, progress):
@@ -232,9 +237,11 @@ def send_file(link, path, name, block, progress):
             progress(name, sent, size)
     for attempt in range(10):
         link.write(bytes([EOT]))
-        if wait_for(link, (ACK, NAK), 3.0, f'{name}: end') == ACK:
+        if wait_for(link, (ACK, NAK), 10.0, f'{name}: end') == ACK:
             break
-    wait_for(link, (CRC,), 10.0, f'{name}: next')
+    # (the device puts the file in place - removes the old one, renames the temporary - before it asks for the next:
+    # on a slow flash or a loaded simulator that is more than 10 s)
+    wait_for(link, (CRC,), HEADER_TIMEOUT, f'{name}: next')
     return size
 
 
