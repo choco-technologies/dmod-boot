@@ -470,6 +470,13 @@ cmake --build . --target upload-files
 | `DMBOOT_UPLOAD_BLOCK` | `1024` | YMODEM block size (128 or 1024) |
 | `DMBOOT_UPLOAD_WAIT` | `60` | `install-all`: seconds the device may take to start |
 
+The script asks the device which files it has already (`ymodem sums`: size and CRC-32) and sends only the ones that
+differ - the biggest first - so a repeated `install-all` sends nothing, and it refuses at once a set that cannot fit in
+the free room of the file system. The device's `ymodem` receives each file into a temporary one and replaces the old
+file only when it is all there (or, with no room for both, writes over it). `--no-sums` sends everything; a device
+with an older `ymodem` (no `sums`) gets everything too. A receiver an earlier run left waiting on the device is
+cancelled before the next one starts.
+
 The script works on its own too:
 
 ```bash
