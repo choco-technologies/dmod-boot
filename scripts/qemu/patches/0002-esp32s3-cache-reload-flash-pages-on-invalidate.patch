@@ -1,6 +1,16 @@
 --- a/hw/misc/esp32s3_cache.c	2026-11-25 17:59:17.014498468 +0000
 +++ b/hw/misc/esp32s3_cache.c	2026-11-25 17:59:17.019100710 +0000
-@@ -118,6 +118,31 @@
+@@ -106,6 +106,9 @@
+         if (!e.invalid) {
+             if (e.type == ESP32S3_MMU_TYPE_FLASH && s->flash_blk != NULL) {
+                 uint8_t* cache_data = ((uint8_t*) memory_region_get_ram_ptr(&s->flash_mr)) + physical_address;
++                /* The SPI flash (m25p80) writes its pages to the drive asynchronously: wait for them, or the page read
++                 * here can be the one from before the last erase/program */
++                blk_drain(s->flash_blk);
+                 blk_pread(s->flash_blk, physical_address, ESP32S3_PAGE_SIZE, cache_data, 0);
+ 
+                 if (xts_aes_class->is_flash_enc_enabled(s->xts_aes)) {
+@@ -118,6 +121,34 @@
  }
  
  
@@ -12,6 +22,9 @@
 +    if (s->flash_blk == NULL || size == 0) {
 +        return;
 +    }
++    /* The SPI flash (m25p80) writes its pages to the drive asynchronously (blk_aio_pwritev): wait for them, or the
++     * reload reads what was there before the erase/program that the invalidation follows */
++    blk_drain(s->flash_blk);
 +    uint32_t off = addr & 0x1FFFFFF;
 +    uint32_t first = off / ESP32S3_PAGE_SIZE;
 +    uint32_t last = (off + size - 1) / ESP32S3_PAGE_SIZE;
@@ -32,7 +45,7 @@
  static uint64_t esp32s3_cache_read(void *opaque, hwaddr addr, unsigned int size)
  {
      ESP32S3CacheState *s = ESP32S3_CACHE(opaque);
-@@ -249,6 +274,20 @@
+@@ -249,6 +280,20 @@
                      s->regs[index] &= ~R_EXTMEM_DCACHE_FREEZE_DCACHE_FREEZE_DONE_MASK;
                  }
                  break;
