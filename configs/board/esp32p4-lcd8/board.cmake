@@ -9,7 +9,7 @@ set(TARGET "ESP32P4" CACHE STRING "Target microcontroller" FORCE)
 set(DMBOOT_BOARD_ESP_PORT        "/dev/ttyACM0")
 set(DMBOOT_BOARD_ESPTOOL_BAUD    "460800")
 set(DMBOOT_BOARD_CONSOLE_VENDOR  "1a86")
-set(DMBOOT_BOARD_CONSOLE_BAUD    "115200")
+set(DMBOOT_BOARD_CONSOLE_BAUD    "921600")     # (the firmware's, board/esp32p4-lcd8/uart0.ini of dmuart; the ROM and the selector: 115200)
 
 set(DMBOOT_FLASH_SIZE       0x02000000)
 
@@ -45,6 +45,3 @@ set(DMBOOT_BANK "A" CACHE STRING "Bank (A or B) that the image is linked for, st
 set(DMBOOT_BANK_IMAGE_WINDOW 0x42000000)
 set(DMBOOT_BANK_ONE_BUILD ON)
 set(DMBOOT_SELECTOR_TABLE_ADDRESS 0x4ffa8000u)
-
-# No module is built for the riscv32-imafc-ilp32f yet (the packages of the registry get it once dmod has the profile): the firmware alone
-set(DMBOOT_NO_FLASH_MODULES ON CACHE BOOL "No modules in the firmware" FORCE)
