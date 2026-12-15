@@ -11,10 +11,28 @@
 #include "rom/rtc.h"
 #include "soc/soc.h"
 #include "soc/uart_reg.h"
+#include "soc/hp_sys_clkrst_reg.h"
 
 #define CONSOLE_UART        0
+#define CONSOLE_XTAL_HZ     40000000u   /* the clock of the UART: the XTAL, not divided */
+#define CONSOLE_BAUD        115200u     /* the rate of the ROM and of the selector */
 #define LAST_BYTE_US        100u        /* the byte that leaves the shift register after the FIFO is empty: 87 us at 115200 */
 #define DRAIN_SPINS         2000000u    /* the FIFO (128 bytes, 11 ms at 115200) is waited for a bounded time: a few hundred ms at most */
+
+/** The console UART at the rate of the ROM again: whatever a driver has done to it (another rate, a reset in the middle of its start), the
+ *  report can be read where the log of the start is read. The source of the clock is the XTAL, the divider 40 MHz / 115200 (12.4 bits). */
+static void console_restore( void )
+{
+    const uint32_t div16 = ( CONSOLE_XTAL_HZ * 16u + CONSOLE_BAUD / 2u ) / CONSOLE_BAUD;
+
+    REG_SET_FIELD( HP_SYS_CLKRST_PERI_CLK_CTRL110_REG, HP_SYS_CLKRST_REG_UART0_CLK_SRC_SEL, 0 );
+    REG_SET_BIT( HP_SYS_CLKRST_PERI_CLK_CTRL110_REG, HP_SYS_CLKRST_REG_UART0_CLK_EN );
+    REG_SET_FIELD( HP_SYS_CLKRST_PERI_CLK_CTRL111_REG, HP_SYS_CLKRST_REG_UART0_SCLK_DIV_NUM, 0 );
+    REG_SET_FIELD( HP_SYS_CLKRST_PERI_CLK_CTRL111_REG, HP_SYS_CLKRST_REG_UART0_SCLK_DIV_NUMERATOR, 0 );
+    REG_SET_FIELD( HP_SYS_CLKRST_PERI_CLK_CTRL111_REG, HP_SYS_CLKRST_REG_UART0_SCLK_DIV_DENOMINATOR, 0 );
+    REG_WRITE( UART_CLKDIV_SYNC_REG( CONSOLE_UART ), ( ( div16 >> 4 ) << UART_CLKDIV_S ) | ( ( div16 & 0xFu ) << UART_CLKDIV_FRAG_S ) );
+    REG_SET_BIT( UART_REG_UPDATE_REG( CONSOLE_UART ), UART_REG_UPDATE );
+}
 
 /** The report leaves the chip before the reset: the transmit FIFO of the console is waited for until it is empty */
 static void console_drain( void )
@@ -32,6 +50,8 @@ void dmboot_mcu_fatal_fault( uint32_t mcause, uint32_t mepc, uint32_t mtval, uin
     uint32_t hart;
     __asm__ volatile ( "csrr %0, mhartid" : "=r"( hart ) );
 
+    console_drain();                    /* (what a driver had in the FIFO goes at its rate) */
+    console_restore();
     ets_printf( "\r\n*** FATAL FAULT (hart %u): mcause 0x%08x mepc 0x%08x mtval 0x%08x sp 0x%08x - restarting\r\n",
                 (unsigned)hart, (unsigned)mcause, (unsigned)mepc, (unsigned)mtval, (unsigned)sp );
     DMOD_LOG_ERROR( "fatal fault (hart %u): mcause 0x%08x mepc 0x%08x mtval 0x%08x sp 0x%08x - restarting\n",
