@@ -1,0 +1,10 @@
+#
+# Waveshare ESP32-P4 8" HMI board (SKU 33673): the flash modules of the board - the console
+#
+# The DMA of the chip: the AHB-GDMA (dmdma, mcu/esp32p4.ini: 3 streams). The receiver of the console takes a stream of it.
+dmdma driver=mcu/esp32p4.ini
+#
+# The console: UART0 on the pads of the IO_MUX (GPIO37 TX, GPIO38 RX) that the USB-UART bridge of the board (CH343, the "UART" USB-C connector,
+# /dev/ttyACM* on the host) is wired to, 921600 8N1, the receiver by DMA through the UHCI0 (board/esp32p4-lcd8/uart0.ini of dmuart, after dmdma);
+# dmtty attaches a tty to it, so the shell runs there.
+dmuart driver=board/esp32p4-lcd8/uart0.ini
