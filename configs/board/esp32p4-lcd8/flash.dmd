@@ -8,3 +8,7 @@ dmdma driver=mcu/esp32p4.ini
 # /dev/ttyACM* on the host) is wired to, 921600 8N1, the receiver by DMA through the UHCI0 (board/esp32p4-lcd8/uart0.ini of dmuart, after dmdma);
 # dmtty attaches a tty to it, so the shell runs there.
 dmuart driver=board/esp32p4-lcd8/uart0.ini
+#
+# The PSRAM inside the package (32 MB, x16): the controller (dmqspi, MSPI2/3) and the chip (dmpsram, whose ini has both sections)
+dmqspi
+dmpsram driver=board/esp32p4-lcd8.ini
