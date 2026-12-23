@@ -13,6 +13,7 @@
 #include "dmod.h"
 #include "soc/soc.h"
 #include "soc/clic_reg.h"
+#include "rom/ets_sys.h"
 #include "dmboot_esp32p4_irq.h"
 #include "esp32p4_private.h"
 
@@ -39,9 +40,36 @@ static uint32_t clic_line_setup( void )
     return ( CLIC_MODE_MACHINE << CLIC_INT_ATTR_MODE_S ) | ( CLIC_CTL_LEVEL( CLIC_LEVEL_HANDLERS ) << CLIC_INT_CTL_S );
 }
 
+/*
+ * The ROM leaves the CPU on the crystal (40 MHz), which also clocks the memory at 20 MHz: too slow for the PSRAM and the DMA.
+ * The CPU PLL already runs (320 MHz), so the CPU and the memory are moved to its half, 160 MHz, with the APB at 80 MHz.
+ * (At 320 MHz of the CPU the chip faults with the core voltage that the ROM leaves.) Here, before anything has started:
+ * no interrupt and no driver sees the clock change.
+ */
+#define LP_CLKRST_HP_CLK_CTRL           0x50111040U     /* [1:0]: the root clock of the HP domain, 1: the CPU PLL */
+#define HP_ROOT_CLK_CTRL0               0x500E6004U     /* [12:5] the CPU divider - 1, [4] apply the dividers */
+#define HP_ROOT_CLK_CTRL1               0x500E6008U     /* [7:0] the memory divider - 1 */
+#define HP_ROOT_CLK_CTRL2               0x500E600CU     /* [23:16] the APB divider - 1 */
+#define CPU_MHZ                         160U
+
+static void clocks_init( void )
+{
+    REG_WRITE( HP_ROOT_CLK_CTRL0, ( REG_READ( HP_ROOT_CLK_CTRL0 ) & ~( 0x00FFFFFFU << 5 ) ) | ( 1U << 5 ) );
+    REG_WRITE( HP_ROOT_CLK_CTRL1, REG_READ( HP_ROOT_CLK_CTRL1 ) & ~0xFFU );
+    REG_WRITE( HP_ROOT_CLK_CTRL2, ( REG_READ( HP_ROOT_CLK_CTRL2 ) & ~( 0xFFU << 16 ) ) | ( 1U << 16 ) );
+    REG_WRITE( LP_CLKRST_HP_CLK_CTRL, ( REG_READ( LP_CLKRST_HP_CLK_CTRL ) & ~3U ) | 1U );
+    REG_SET_BIT( HP_ROOT_CLK_CTRL0, 1U << 4 );
+    while( REG_GET_BIT( HP_ROOT_CLK_CTRL0, 1U << 4 ) != 0 )
+    {
+    }
+    ets_update_cpu_frequency( CPU_MHZ );                /* (the delays of the ROM count cycles) */
+}
+
 void dmboot_mcu_init( void )
 {
     dmboot_esp32p4_set_trap_entry( dmboot_riscv_early_trap );
+    clocks_init();
+
 
     for( uint32_t line = 0; line < DMBOOT_ESP32P4_IRQ_LINES; line++ )
     {
