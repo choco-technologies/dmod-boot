@@ -12,3 +12,6 @@ dmuart driver=board/esp32p4-lcd8/uart0.ini
 # The PSRAM inside the package (32 MB, x16): the controller (dmqspi, MSPI2/3) and the chip (dmpsram, whose ini has both sections)
 dmqspi
 dmpsram driver=board/esp32p4-lcd8.ini
+#
+# The 8" MIPI DSI display (after dmpsram: the frame buffer is in the PSRAM)
+dmdsi driver=board/esp32p4-lcd8.ini
