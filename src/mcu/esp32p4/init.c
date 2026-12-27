@@ -65,10 +65,32 @@ static void clocks_init( void )
     ets_update_cpu_frequency( CPU_MHZ );                /* (the delays of the ROM count cycles) */
 }
 
+/*
+ * The L2 cache fetches the lines that follow before they are asked for: a line of the PSRAM takes some 600 ns to come, and the
+ * CPU waits for one at a time - without this a sequential read is bound by that latency (+40..70 % measured with it).
+ */
+#define ROM_CACHE_CONFIG_L2_AUTOLOAD    0x4fc0049cU
+#define ROM_CACHE_ENABLE_L2_AUTOLOAD    0x4fc004a0U
+#define PSRAM_WINDOW                    0x48000000U
+#define PSRAM_WINDOW_SIZE               0x04000000U
+
+static void cache_autoload_init( void )
+{
+    struct                                              /* (struct l1_dcache_l2_autoload_config of the ROM) */
+    {
+        uint8_t gid, order, trigger, ena0, ena1, ena2, ena3;
+        uint32_t addr0, size0, addr1, size1, addr2, size2, addr3, size3;
+    } config = { .trigger = 2 /* on a miss and on a hit */, .ena0 = 1, .addr0 = PSRAM_WINDOW, .size0 = PSRAM_WINDOW_SIZE };
+
+    ( (void (*)( const void* ))ROM_CACHE_CONFIG_L2_AUTOLOAD )( &config );
+    ( (void (*)( void ))ROM_CACHE_ENABLE_L2_AUTOLOAD )();
+}
+
 void dmboot_mcu_init( void )
 {
     dmboot_esp32p4_set_trap_entry( dmboot_riscv_early_trap );
     clocks_init();
+    cache_autoload_init();
 
 
     for( uint32_t line = 0; line < DMBOOT_ESP32P4_IRQ_LINES; line++ )

@@ -4,7 +4,7 @@
 # =====================================================================
 # The L2 cache of the flash and of the PSRAM takes the bottom of the internal RAM (L2MEM, 0x4FF00000): 128 kB (or 256, 512), set by the
 # selector before it starts a bank; the RAM of the firmware (configs/mcu/esp32p4/<mcu>/mcu.ld) starts after it.
-set(DMBOOT_ESP32P4_L2_CACHE_SIZE 0x20000 CACHE STRING "ESP32-P4: the size of the L2 cache, at the bottom of L2MEM (0x20000, 0x40000 or 0x80000)")
+set(DMBOOT_ESP32P4_L2_CACHE_SIZE 0x40000 CACHE STRING "ESP32-P4: the size of the L2 cache, at the bottom of L2MEM (0x20000, 0x40000 or 0x80000)")
 set_property(CACHE DMBOOT_ESP32P4_L2_CACHE_SIZE PROPERTY STRINGS 0x20000 0x40000 0x80000)
 
 # Only the definitions are taken from ESP-IDF - the registers of the revision 3 (components/soc/esp32p4/register/hw_ver3), the ids of
