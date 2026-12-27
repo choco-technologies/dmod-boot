@@ -15,3 +15,7 @@ dmpsram driver=board/esp32p4-lcd8.ini
 #
 # The 8" MIPI DSI display (after dmpsram: the frame buffer is in the PSRAM)
 dmdsi driver=board/esp32p4-lcd8.ini
+#
+# The touch panel of the display (GT911 on I2C0): after dmdsi, which releases its reset
+dmi2c
+dmgt911 driver=board/esp32p4-lcd8/touch.ini
