@@ -14,7 +14,7 @@ set(DMBOOT_BOARD_CONSOLE_BAUD    "921600")     # (the firmware's, board/esp32p4-
 set(DMBOOT_FLASH_SIZE       0x02000000)
 
 # Layout of the flash (selector/). The cache window of the flash starts at 0x40000000 and the selector maps the first 16 MB of the flash
-# there (the reads above 16 MB need the 4-byte addresses of the SPI: /ext, dmflash), so the origins below are addresses in that window:
+# there (the reads and writes above 16 MB would need the 4-byte addresses of the SPI), so the origins below are addresses in that window:
 # the offset in the flash is the address minus the origin of the selector. The MMU pages are 64 kB: everything a bank or the selector maps
 # starts at a multiple of 64 kB.
 #
@@ -23,7 +23,8 @@ set(DMBOOT_FLASH_SIZE       0x02000000)
 #   0x010000  64 kB    its store (32 kB of it used: the state of the banks, the persistent items)
 #   0x100000  4 MB     slot of the bank A: the image 0x3F0000, then the file system of the bank (/) 64 kB
 #   0x500000  4 MB     slot of the bank B, the same
-#   0x900000  23 MB    /ext (not yet: the driver of the flash has no port for the ESP32-P4)
+#   0x900000  7 MB     /ext: a littlefs on dmflash (flash.dmd, services/ext.ini), up to the end of the first 16 MB (the 16 MB above
+#                      are not used: the ROM's driver of the flash, which the firmware erases and programs with, has 3-byte addresses)
 set(DMBOOT_SELECTOR_ORIGIN  0x40000000)
 set(DMBOOT_SELECTOR_STORE   0x40010000)
 set(DMBOOT_SELECTOR_STORE_SIZE 0x00008000)
@@ -36,7 +37,15 @@ set(DMBOOT_BANK_B_SIZE      0x003F0000)
 set(DMBOOT_BANK_B_FS_ORIGIN 0x408F0000)
 set(DMBOOT_BANK_B_FS_SIZE   0x00010000)
 set(DMBOOT_EXT_ORIGIN       0x40900000)
-set(DMBOOT_EXT_SIZE         0x01700000)
+set(DMBOOT_EXT_SIZE         0x00700000)
+
+# The external flash (/ext): a littlefs on the block node of dmflash (flash.dmd, services/ext.ini). It holds what is kept across starts:
+# the vault of dmsecrets (the saved Wi-Fi networks, the account of Wave), the settings of the applications.
+set(DMBOOT_EXT_DEVICE "/dev/dmflashx/ext" CACHE STRING "Block device of the external flash; empty: the board has none (format-ext, upload-ext are not defined)")
+set(DMBOOT_EXT_FS "dmlittlefs" CACHE STRING "File system of the external flash")
+set(DMBOOT_EXT_MKFS "mklittlefs" CACHE STRING "Command that creates it on the device (format-ext)")
+set(DMBOOT_EXT_MOUNT "/ext" CACHE STRING "Where the external flash is mounted")
+set(DMBOOT_DMSECRETS_PATH "/ext/secrets.vault" CACHE STRING "Path of the default dmsecrets vault (DMSECRETS_PATH at boot); empty: not set")
 
 # The image of a bank (dmboot): one build for both banks, linked for the window that the selector maps the bank into (the second half
 # of the cache window of the flash), started as the bank A by default. The table of the selector is in the RAM, at the start of its data

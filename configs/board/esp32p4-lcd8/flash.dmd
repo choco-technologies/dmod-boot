@@ -42,3 +42,47 @@ libkeyboard keyboard=keyboards/pl.ini
 calculator @screen 800x1280
 dmsecrets
 settings @screen 800x1280
+#
+# The external flash: /ext (7 MB of the flash from 0x900000, a littlefs; services/ext.ini mounts it) - the vault of the saved Wi-Fi
+# networks and of the account of Wave (DMBOOT_DMSECRETS_PATH) lives there
+dmflash driver=board/esp32p4-lcd8/flash.ini
+dmlittlefs
+mklittlefs
+#
+# The random generator of the chip (the LP TRNG) and dmcrypto with it: the entropy of the vault of dmsecrets (and of TLS)
+dmrng driver=mcu/esp32p4.ini
+dmcrypto driver=board/esp32p4-lcd8/crypto.ini
+#
+# Wi-Fi: the ESP32-C6 module of the board, an SDIO card on slot 1 of the SD/MMC host (dmsdio card=io, c6.ini: 4-bit, its enable GPIO54 -
+# a dmgpio output - power-cycled by dmsdio), running ESP-Hosted's co-processor firmware: dmesphosted (bus=sdio) registers /dev/wlan0 and
+# the interface wlan0 with dmnetif. Then the network stack, the shell tools and the services (networkd, dhcpc, wifid: it connects to the
+# networks saved in the vault of /ext).
+dmgpio
+dmsdio driver=board/esp32p4-lcd8/c6.ini
+dmesphosted driver=board/esp32p4-lcd8/wifi.ini
+dmnetbridge
+dmnetif
+dmarp
+dmroute
+dmip
+dmicmp service=icmp.ini
+ifconfig
+ip
+ping
+networkd service=networkd@.ini
+networkd rules=networkd.rules
+dmudp
+dmtcp
+dmdns
+nslookup
+dhcpc service=dhcp@.ini
+dhcpc rules=dhcp.rules
+wifi
+crypto
+secrets
+wifid service=wifid@.ini
+wifid rules=wifid.rules
+#
+# More applications of the launcher: System (CPU, memory, disks, modules) and Simplinion Wave (the client of a Wave server)
+system @screen 800x1280
+wave @screen 800x1280
