@@ -2,7 +2,7 @@
 #               ESP32-P4: the chip
 # ======================================================================
 # The CLIC and the interrupt matrix (the dispatch of the lines to the modules), the tick of the RTOS (the SYSTIMER), the caches (the
-# code of the modules), the output of the log (the UART0), what a fatal fault ends in. The registers and the ROM are those of ESP-IDF
+# code of the modules), the output of the log (the UART0), what a fatal fault ends in, the erase and program of the flash (dmflash). The registers and the ROM are those of ESP-IDF
 # (configs/mcu/ESP32P4.cmake: DMBOOT_ESP32P4_IDF_INCLUDE_DIRS), the code is ours.
 
 add_library(dmboot_esp32p4_soc INTERFACE)
@@ -18,6 +18,8 @@ add_library(dmboot_mcu OBJECT
     caches.c
     dmlog_uart.c
     fatal.c
+    flash.c
+    flash_stack.S
 )
 dmod_set_current_allocator(dmboot_mcu)
 target_include_directories(dmboot_mcu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
