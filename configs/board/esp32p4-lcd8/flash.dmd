@@ -19,3 +19,26 @@ dmdsi driver=board/esp32p4-lcd8.ini
 # The touch panel of the display (GT911 on I2C0): after dmdsi, which releases its reset
 dmi2c
 dmgt911 driver=board/esp32p4-lcd8/touch.ini
+#
+# The graphical interface: the view engine (dmview), the input daemon and phoneui with its 800x1280 page
+dmnotify driver=notify.ini
+dmview
+dmview service=dmview@.ini
+dmview rules=dmview.rules
+inputd service=inputd@.ini
+inputd rules=inputd.rules
+libinput keymap=keymaps/en.ini
+libinput keymap=keymaps/pl.ini
+phoneui service=board/esp32p4-lcd8/phoneui@.ini
+phoneui rules=phoneui.rules
+phoneui_view @screen 800x1280
+#
+# The applications of the launcher; keyboard is the on-screen keyboard: it types into the node of dmvinput
+dmvinput driver=board/esp32p4-lcd8/vkbd.ini
+terminal @screen 800x1280
+keyboard @screen 800x1280
+libkeyboard keyboard=keyboards/en.ini
+libkeyboard keyboard=keyboards/pl.ini
+calculator @screen 800x1280
+dmsecrets
+settings @screen 800x1280

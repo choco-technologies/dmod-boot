@@ -70,7 +70,6 @@ void dmboot_mcu_init( void )
     dmboot_esp32p4_set_trap_entry( dmboot_riscv_early_trap );
     clocks_init();
 
-
     for( uint32_t line = 0; line < DMBOOT_ESP32P4_IRQ_LINES; line++ )
     {
         REG_WRITE( CLIC_INT_CTRL_REG( CLIC_EXT_INTR_NUM_OFFSET + line ), clic_line_setup() );

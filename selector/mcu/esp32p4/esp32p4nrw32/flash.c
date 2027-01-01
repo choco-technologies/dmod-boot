@@ -69,7 +69,7 @@ int dmsel_mcu_flash_init( void )
     Cache_Enable_L2_Cache( 0 );
     Cache_Invalidate_Addr( CACHE_MAP_L1_ALL, SOC_DRAM_FLASH_ADDRESS_LOW, SOC_DRAM_FLASH_ADDRESS_HIGH - SOC_DRAM_FLASH_ADDRESS_LOW );
     Cache_Invalidate_Addr( CACHE_MAP_L1_ALL, SOC_DRAM_PSRAM_ADDRESS_LOW, SOC_DRAM_PSRAM_ADDRESS_HIGH - SOC_DRAM_PSRAM_ADDRESS_LOW );
-    Cache_Set_L2_Cache_Mode( L2_CACHE_SIZE, CACHE_8WAYS_ASSOC, CACHE_LINE_SIZE_64B );
+    Cache_Set_L2_Cache_Mode( L2_CACHE_SIZE, CACHE_8WAYS_ASSOC, CACHE_LINE_SIZE_128B );
     Cache_Invalidate_All( CACHE_MAP_L2_CACHE );
 
     for( entry = 0; entry < MMU_ENTRIES; entry++ )
